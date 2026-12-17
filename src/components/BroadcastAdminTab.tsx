@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Megaphone,
   Type,
@@ -17,6 +17,9 @@ import {
   CalendarClock,
   Repeat,
   Plus,
+  Upload,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import {
   BROADCAST_LIMITS,
@@ -33,6 +36,12 @@ import {
   stopBroadcast,
   removeBroadcast,
 } from '../lib/tvService';
+import {
+  uploadAdMediaFile,
+  deleteUploadedMediaAsset,
+  isUploadedMediaUri,
+  formatBytes,
+} from '../lib/mediaStorage';
 import { ARTWORK_ASSETS, LLANERO_CHANNEL_COVERS } from '../lib/defaultChannels';
 import { BroadcastGraphic, getNextScheduledSlotLabel } from './LiveBroadcastOverlay';
 
@@ -123,6 +132,18 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  // Device Image / Video Upload state
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadStatus, setUploadStatus] = useState('');
+  const [dragActive, setDragActive] = useState(false);
+  const [uploadedFileMeta, setUploadedFileMeta] = useState<{
+    fileName: string;
+    byteSize: number;
+    mediaKind: 'image' | 'video';
+  } | null>(null);
+
   const handleKindChange = (nextKind: BroadcastKind) => {
     setKind(nextKind);
     if (nextKind === 'ticker') {
@@ -159,7 +180,72 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
     setContactInfo('');
     setWhatsappNumber('');
     setMediaUrl('');
+    setUploadedFileMeta(null);
+    setUploadProgress(0);
+    setUploadStatus('');
     setDurationSec(20);
+  };
+
+  const handleDeviceFileUpload = async (file: File | null) => {
+    if (!file) return;
+    onBanner(null);
+    setUploadingMedia(true);
+    setUploadProgress(5);
+    setUploadStatus('Leyendo archivo desde tu dispositivo...');
+
+    try {
+      const result = await uploadAdMediaFile(file, (pct, label) => {
+        setUploadProgress(pct);
+        setUploadStatus(label);
+      });
+
+      // Automatically match the campaign format to the uploaded file type
+      if (result.mediaKind === 'video' && kind !== 'video_spot') {
+        setKind('video_spot');
+        if (position === 'top' || position === 'bottom') {
+          setPosition('bottom-right');
+        }
+      } else if (result.mediaKind === 'image' && kind !== 'image_card') {
+        setKind('image_card');
+        if (position === 'top' || position === 'bottom') {
+          setPosition('bottom-right');
+        }
+      }
+
+      setMediaUrl(result.mediaUri);
+      setUploadedFileMeta({
+        fileName: result.fileName,
+        byteSize: result.byteSize,
+        mediaKind: result.mediaKind,
+      });
+
+      onBanner({
+        type: 'success',
+        text: `${result.mediaKind === 'video' ? 'Video' : 'Imagen'} "${result.fileName}" cargado (${formatBytes(result.byteSize)}) y listo en la vista previa.`,
+      });
+    } catch (err) {
+      setUploadProgress(0);
+      setUploadStatus('');
+      onBanner({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo subir el archivo desde tu dispositivo.',
+      });
+    } finally {
+      setUploadingMedia(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleClearMedia = () => {
+    setMediaUrl('');
+    setUploadedFileMeta(null);
+    setUploadProgress(0);
+    setUploadStatus('');
   };
 
   const loadForEdit = (item: BroadcastMessage) => {
@@ -172,6 +258,9 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
     setContactInfo(item.contactInfo);
     setWhatsappNumber(item.whatsappNumber || '');
     setMediaUrl(item.mediaUrl);
+    setUploadedFileMeta(null);
+    setUploadProgress(0);
+    setUploadStatus('');
     setPosition(
       item.kind === 'ticker'
         ? item.position === 'top'
@@ -205,7 +294,7 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
     if (kind === 'video_spot' && !mediaUrl.trim()) {
       onBanner({
         type: 'warning',
-        text: 'Para un video publicitario pega un enlace directo (.mp4, .webm o .m3u8).',
+        text: 'Para un video publicitario sube un archivo desde tu dispositivo o pega un enlace directo (.mp4, .webm o .m3u8).',
       });
       return;
     }
@@ -312,6 +401,14 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
     setBusyId(item.id);
     try {
       await removeBroadcast(item.id);
+      if (isUploadedMediaUri(item.mediaUrl)) {
+        const stillReferenced = broadcasts.some(
+          (b) => b.id !== item.id && b.mediaUrl === item.mediaUrl
+        );
+        if (!stillReferenced) {
+          await deleteUploadedMediaAsset(item.mediaUrl);
+        }
+      }
       if (editing?.id === item.id) {
         resetForm();
       }
@@ -589,28 +686,159 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
           </div>
         </div>
 
-        {/* 4. MEDIA URL FOR CORNER IMAGE OR VIDEO */}
+        {/* 4. DEVICE FILE UPLOADER + OPTIONAL URL FOR CORNER IMAGE OR VIDEO */}
         {kind !== 'ticker' && (
-          <div className="space-y-2.5 rounded-xl bg-[#07110E]/75 border border-white/10 p-3.5">
-            <label htmlFor="bcast-media" className="block text-xs font-semibold text-slate-200">
-              {kind === 'video_spot'
-                ? 'Enlace del video comercial (.mp4, .webm o .m3u8) *'
-                : 'Enlace de la foto del producto o negocio (.jpg, .png, .webp)'}
-            </label>
+          <div className="space-y-3 rounded-xl bg-[#07110E]/80 border border-amber-200/15 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-white flex items-center gap-1.5">
+                <Upload className="w-4 h-4 text-[#85E62E]" />
+                {kind === 'video_spot'
+                  ? 'Subir video desde tu dispositivo *'
+                  : 'Subir imagen desde tu dispositivo'}
+              </label>
+              <span className="text-[11px] text-slate-400">
+                {kind === 'video_spot'
+                  ? 'MP4, WebM o MOV · máx. 8 MB'
+                  : 'JPG, PNG, WebP o GIF · optimización automática'}
+              </span>
+            </div>
+
             <input
-              id="bcast-media"
-              type="text"
-              required={kind === 'video_spot'}
-              maxLength={BROADCAST_LIMITS.MEDIA_URL_MAX}
-              value={mediaUrl}
-              onChange={(e) => setMediaUrl(e.target.value)}
-              placeholder={
+              ref={fileInputRef}
+              type="file"
+              accept={
                 kind === 'video_spot'
-                  ? 'https://ejemplo.com/spot-15seg.mp4'
-                  : 'https://ejemplo.com/producto.jpg'
+                  ? 'video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,image/*'
+                  : 'image/*,video/mp4,video/webm,video/quicktime'
               }
-              className="tv-focus w-full px-3 py-2 rounded-lg bg-[#0A1712] border border-white/12 text-xs text-white font-mono placeholder-slate-500 focus:border-[#85E62E]"
+              onChange={(e) => void handleDeviceFileUpload(e.target.files?.[0] || null)}
+              className="hidden"
             />
+
+            {/* Drag-and-drop / Tap-to-pick Device Zone */}
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                const dropped = e.dataTransfer.files?.[0] || null;
+                void handleDeviceFileUpload(dropped);
+              }}
+              className={`rounded-xl border border-dashed p-4 transition-colors ${
+                dragActive
+                  ? 'border-[#85E62E] bg-[#6BBF1A]/12'
+                  : 'border-amber-200/25 bg-[#0A1712]/80 hover:border-[#85E62E]/60'
+              }`}
+            >
+              {uploadingMedia ? (
+                <div className="space-y-2.5 py-1">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-2 font-medium text-[#85E62E]">
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      {uploadStatus || 'Subiendo archivo...'}
+                    </span>
+                    <span className="font-mono tabular-nums text-amber-200">{uploadProgress}%</span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#6BBF1A] to-amber-300 transition-all duration-200"
+                      style={{ width: `${uploadProgress}%` }}
+                    />
+                  </div>
+                </div>
+              ) : isUploadedMediaUri(mediaUrl) ? (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <CheckCircle2 className="w-5 h-5 text-[#85E62E] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white truncate">
+                        {uploadedFileMeta?.fileName ||
+                          (kind === 'video_spot'
+                            ? 'Video subido desde tu dispositivo'
+                            : 'Imagen subida desde tu dispositivo')}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {uploadedFileMeta
+                          ? `${formatBytes(uploadedFileMeta.byteSize)} · Guardado y listo para todos los televisores`
+                          : 'Archivo guardado en la nube · Visible en la vista previa derecha'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="tv-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/18 text-xs font-medium text-white cursor-pointer whitespace-nowrap"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-[#85E62E]" />
+                      Cambiar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearMedia}
+                      className="tv-focus inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-xs text-red-200 cursor-pointer whitespace-nowrap"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Quitar
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-medium text-white">
+                      {kind === 'video_spot'
+                        ? 'Selecciona un video corto de tu teléfono o PC'
+                        : 'Selecciona una foto o flyer de tu galería o PC'}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {kind === 'video_spot'
+                        ? 'Arrastra aquí o toca el botón · Se guarda automáticamente para todos los Smart TV'
+                        : 'Arrastra aquí o toca el botón · Se optimiza sola para cargar rápido en Smart TV'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="tv-focus shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#6BBF1A] hover:bg-[#7AD621] text-[#071104] text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    {kind === 'video_spot' ? 'Elegir Video' : 'Elegir Imagen'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Optional External URL Fallback */}
+            {!isUploadedMediaUri(mediaUrl) && (
+              <div className="space-y-1.5">
+                <label htmlFor="bcast-media" className="block text-[11px] font-medium text-slate-400">
+                  {kind === 'video_spot'
+                    ? 'O pega un enlace directo externo (.mp4, .webm o .m3u8):'
+                    : 'O pega un enlace externo de imagen (.jpg, .png, .webp):'}
+                </label>
+                <input
+                  id="bcast-media"
+                  type="text"
+                  maxLength={BROADCAST_LIMITS.MEDIA_URL_MAX}
+                  value={mediaUrl}
+                  onChange={(e) => {
+                    setUploadedFileMeta(null);
+                    setMediaUrl(e.target.value);
+                  }}
+                  placeholder={
+                    kind === 'video_spot'
+                      ? 'https://ejemplo.com/spot-15seg.mp4'
+                      : 'https://ejemplo.com/producto.jpg'
+                  }
+                  className="tv-focus w-full px-3 py-2 rounded-lg bg-[#0A1712] border border-white/12 text-xs text-white font-mono placeholder-slate-500 focus:border-[#85E62E]"
+                />
+              </div>
+            )}
 
             {kind === 'image_card' && (
               <div className="space-y-1.5 pt-0.5">
@@ -622,7 +850,10 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
                     <button
                       key={scene.src}
                       type="button"
-                      onClick={() => setMediaUrl(scene.src)}
+                      onClick={() => {
+                        setUploadedFileMeta(null);
+                        setMediaUrl(scene.src);
+                      }}
                       className={`tv-focus px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
                         mediaUrl === scene.src
                           ? 'bg-[#6BBF1A]/20 border-[#85E62E] text-white'
@@ -635,7 +866,7 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
                   {mediaUrl && (
                     <button
                       type="button"
-                      onClick={() => setMediaUrl('')}
+                      onClick={handleClearMedia}
                       className="tv-focus px-2.5 py-1 rounded-lg text-[11px] bg-white/5 border border-white/10 text-slate-400 hover:text-white cursor-pointer"
                     >
                       Sin foto
@@ -900,17 +1131,19 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
           </p>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || uploadingMedia}
             className="tv-focus inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#6BBF1A] hover:bg-[#7AD621] disabled:opacity-60 text-[#071104] text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
           >
             <Send className="w-4 h-4" />
-            {saving
-              ? 'Guardando...'
-              : editing
-                ? 'Guardar Cambios'
-                : scheduleMode === 'manual'
-                  ? 'Transmitir Ahora'
-                  : 'Activar Campaña Programada'}
+            {uploadingMedia
+              ? 'Subiendo archivo...'
+              : saving
+                ? 'Guardando...'
+                : editing
+                  ? 'Guardar Cambios'
+                  : scheduleMode === 'manual'
+                    ? 'Transmitir Ahora'
+                    : 'Activar Campaña Programada'}
           </button>
         </div>
       </form>

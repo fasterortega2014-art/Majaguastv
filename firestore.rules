@@ -185,7 +185,11 @@ service cloud.firestore {
         && data.contactInfo is string && data.contactInfo.size() <= 80
         && (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 24))
         && data.mediaUrl is string && data.mediaUrl.size() <= 512
-        && (data.mediaUrl == '' || data.mediaUrl.matches('^(/|https?://).+'))
+        && (
+          data.mediaUrl == ''
+          || data.mediaUrl.matches('^(/|https?://).+')
+          || data.mediaUrl.matches('^media://[a-zA-Z0-9_\\-]{3,80}$')
+        )
         && data.position in ['bottom-right', 'bottom-left', 'top-right', 'top-left', 'right', 'left', 'bottom', 'top']
         && data.durationSec is number && data.durationSec >= 5 && data.durationSec <= 300
         && (!('scheduleMode' in data) || data.scheduleMode in ['manual', 'daily_times', 'interval'])
@@ -268,6 +272,38 @@ service cloud.firestore {
         && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll([
+          'fileName', 'mimeType', 'mediaKind', 'byteSize',
+          'chunkCount', 'isActive', 'createdBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'fileName', 'mimeType', 'mediaKind', 'byteSize',
+          'chunkCount', 'isActive', 'createdBy', 'createdAt'
+        ])
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120
+        && data.mimeType in [
+          'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+          'video/mp4', 'video/webm', 'video/quicktime'
+        ]
+        && data.mediaKind in ['image', 'video']
+        && data.byteSize is number && data.byteSize >= 1 && data.byteSize <= 8388608
+        && data.chunkCount is number && data.chunkCount >= 1 && data.chunkCount <= 20
+        && data.isActive is bool
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMediaChunk(data, assetId) {
+      return data.keys().hasAll(['assetId', 'index', 'data', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['assetId', 'index', 'data', 'createdBy', 'createdAt'])
+        && data.assetId is string && data.assetId == assetId && isValidId(data.assetId)
+        && data.index is number && data.index >= 0 && data.index <= 19
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 660000
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp;
     }
 
     // ---------------------------------------------------------
@@ -388,6 +424,56 @@ service cloud.firestore {
         && isAdmin();
 
       allow delete: if isVerifiedUser() && isValidId(broadcastId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /mediaAssets/{assetId} (Uploaded Ad Images & Videos)
+    // ---------------------------------------------------------
+    match /mediaAssets/{assetId} {
+      allow get: if isSignedIn()
+        && isValidId(assetId)
+        && (existing().isActive == true || isAdmin());
+
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(assetId)
+        && isValidMediaAsset(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() && isValidId(assetId) && isAdmin();
+
+      match /chunks/{chunkId} {
+        allow get: if isSignedIn()
+          && isValidId(assetId)
+          && isValidId(chunkId)
+          && (
+            get(/databases/$(database)/documents/mediaAssets/$(assetId)).data.isActive == true
+            || isAdmin()
+          );
+
+        allow list: if false;
+
+        allow create: if isVerifiedUser()
+          && isValidId(assetId)
+          && isValidId(chunkId)
+          && isValidMediaChunk(incoming(), assetId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && isAdmin()
+          && exists(/databases/$(database)/documents/mediaAssets/$(assetId));
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(assetId)
+          && isValidId(chunkId)
+          && isAdmin();
+      }
     }
 
     // ---------------------------------------------------------

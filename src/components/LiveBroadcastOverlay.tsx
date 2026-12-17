@@ -3,6 +3,7 @@ import Hls from 'hls.js';
 import { Megaphone, Phone, Sparkles, AlertTriangle, Film } from 'lucide-react';
 import type { BroadcastMessage, BroadcastPosition } from '../types/tv';
 import { BRAND_LOGO_PATH } from '../lib/defaultChannels';
+import { useResolvedMediaUrl } from '../lib/mediaStorage';
 import { WhatsAppQrCode } from './WhatsAppQrCode';
 
 interface BroadcastVisualProps {
@@ -124,14 +125,16 @@ const SidePromoVideo: React.FC<{
 }> = ({ mediaUrl, preview, onEnded }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [videoError, setVideoError] = useState(false);
+  const { resolvedUrl, loading: mediaLoading, error: mediaLoadError } =
+    useResolvedMediaUrl(mediaUrl);
 
   useEffect(() => {
     setVideoError(false);
     const video = videoRef.current;
-    if (!video || !mediaUrl) return;
+    if (!video || !resolvedUrl) return;
 
     let hls: Hls | null = null;
-    const isHls = mediaUrl.toLowerCase().includes('.m3u8');
+    const isHls = resolvedUrl.toLowerCase().includes('.m3u8');
 
     const startPlayback = () => {
       video.muted = Boolean(preview);
@@ -147,14 +150,14 @@ const SidePromoVideo: React.FC<{
 
     if (isHls && Hls.isSupported()) {
       hls = new Hls({ enableWorker: true, lowLatencyMode: true });
-      hls.loadSource(mediaUrl);
+      hls.loadSource(resolvedUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, startPlayback);
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (data.fatal) setVideoError(true);
       });
     } else {
-      video.src = mediaUrl;
+      video.src = resolvedUrl;
       video.addEventListener('canplay', startPlayback, { once: true });
     }
 
@@ -166,14 +169,23 @@ const SidePromoVideo: React.FC<{
       video.removeAttribute('src');
       video.load();
     };
-  }, [mediaUrl, preview]);
+  }, [resolvedUrl, preview]);
 
-  if (!mediaUrl || videoError) {
+  if (mediaLoading) {
+    return (
+      <div className="w-full aspect-video bg-gradient-to-br from-[#13261B] to-[#08120E] flex flex-col items-center justify-center p-2.5 text-center gap-1.5">
+        <div className="w-5 h-5 rounded-full border-2 border-amber-300/30 border-t-[#85E62E] animate-spin" />
+        <p className="text-[10px] text-slate-300 leading-tight">Cargando video...</p>
+      </div>
+    );
+  }
+
+  if (!resolvedUrl || videoError || mediaLoadError) {
     return (
       <div className="w-full aspect-video bg-gradient-to-br from-[#13261B] to-[#08120E] flex flex-col items-center justify-center p-2.5 text-center gap-1">
         <Film className="w-5 h-5 text-amber-300/80" />
         <p className="text-[10px] text-slate-300 leading-tight">
-          {videoError ? 'Enlace de video no disponible' : 'Video MP4 / WebM / M3U8'}
+          {videoError || mediaLoadError ? 'Video no disponible' : 'Video MP4 / WebM / M3U8'}
         </p>
       </div>
     );
@@ -204,11 +216,14 @@ export const BroadcastGraphic: React.FC<BroadcastVisualProps> = ({
   onVideoEnded,
 }) => {
   const [imgError, setImgError] = useState(false);
+  const { resolvedUrl: resolvedImageUrl, loading: imageLoading } = useResolvedMediaUrl(
+    broadcast.kind === 'image_card' ? broadcast.mediaUrl : ''
+  );
   const meta = CATEGORY_META[broadcast.category] || CATEGORY_META.aviso;
 
   useEffect(() => {
     setImgError(false);
-  }, [broadcast.mediaUrl]);
+  }, [broadcast.mediaUrl, resolvedImageUrl]);
 
   const CategoryIcon =
     broadcast.category === 'urgente'
@@ -367,12 +382,16 @@ export const BroadcastGraphic: React.FC<BroadcastVisualProps> = ({
               onEnded={onVideoEnded}
             />
           </div>
+        ) : imageLoading ? (
+          <div className="relative aspect-video w-full overflow-hidden bg-[#091410] flex items-center justify-center">
+            <div className="w-4 h-4 rounded-full border-2 border-amber-300/30 border-t-[#85E62E] animate-spin" />
+          </div>
         ) : (
-          broadcast.mediaUrl &&
+          resolvedImageUrl &&
           !imgError && (
             <div className="relative aspect-video w-full overflow-hidden bg-[#091410]">
               <img
-                src={broadcast.mediaUrl}
+                src={resolvedImageUrl}
                 alt={broadcast.title}
                 referrerPolicy="no-referrer"
                 onError={() => setImgError(true)}

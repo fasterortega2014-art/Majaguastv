@@ -763,11 +763,15 @@ function normalizeBroadcastPayload(input: BroadcastInput) {
 
   const rawMedia = input.mediaUrl.trim().slice(0, BROADCAST_LIMITS.MEDIA_URL_MAX);
   const safeMedia =
-    rawMedia === '' || /^(\/|https?:\/\/).+/.test(rawMedia) ? rawMedia : '';
+    rawMedia === '' ||
+    /^(\/|https?:\/\/).+/.test(rawMedia) ||
+    /^media:\/\/[a-zA-Z0-9_-]{3,80}$/.test(rawMedia)
+      ? rawMedia
+      : '';
 
   if (input.kind === 'video_spot' && !safeMedia) {
     throw new Error(
-      'Para un spot de video publicitario debes pegar un enlace válido (.mp4, .webm o .m3u8).'
+      'Para un spot de video publicitario debes subir un video desde tu dispositivo o pegar un enlace válido (.mp4, .webm o .m3u8).'
     );
   }
 

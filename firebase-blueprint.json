@@ -371,7 +371,8 @@
         },
         "mediaUrl": {
           "type": "string",
-          "maxLength": 512
+          "maxLength": 512,
+          "description": "External https:// URL, local /assets path, or internal media://<assetId> uploaded from admin device"
         },
         "position": {
           "type": "string",
@@ -579,6 +580,93 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MediaAsset": {
+      "title": "Uploaded Ad Media Asset",
+      "description": "Metadata manifest for an image or short promotional video uploaded from the ISP admin device for corner TV advertisements.",
+      "type": "object",
+      "properties": {
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/gif",
+            "video/mp4",
+            "video/webm",
+            "video/quicktime"
+          ]
+        },
+        "mediaKind": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "byteSize": {
+          "type": "number"
+        },
+        "chunkCount": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "fileName",
+        "mimeType",
+        "mediaKind",
+        "byteSize",
+        "chunkCount",
+        "isActive",
+        "createdBy",
+        "createdAt"
+      ]
+    },
+    "MediaChunk": {
+      "title": "Uploaded Media Binary Chunk",
+      "description": "Immutable base64-encoded binary slice of an uploaded ad image or video stored in a subcollection beneath MediaAsset.",
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "index": {
+          "type": "number"
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 660000
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["assetId", "index", "data", "createdBy", "createdAt"]
     }
   },
   "firestore": {
@@ -597,6 +685,14 @@
     "/broadcasts/{broadcastId}": {
       "schema": { "$ref": "#/entities/Broadcast" },
       "description": "Real-time announcements, scrolling tickers, corner product images with WhatsApp QR, and video ads broadcast to subscribers."
+    },
+    "/mediaAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Manifest metadata for device-uploaded advertisement images and short promotional videos."
+    },
+    "/mediaAssets/{assetId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/MediaChunk" },
+      "description": "Immutable binary chunks belonging to a device-uploaded MediaAsset."
     },
     "/radios/{radioId}": {
       "schema": { "$ref": "#/entities/RadioStation" },
