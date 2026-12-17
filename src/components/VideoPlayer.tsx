@@ -3,8 +3,6 @@ import Hls from 'hls.js';
 import {
   Play,
   Pause,
-  Volume2,
-  VolumeX,
   Maximize,
   Minimize,
   Star,
@@ -14,6 +12,8 @@ import {
   Tv,
   Lock,
   Radio,
+  ListVideo,
+  Volume2,
 } from 'lucide-react';
 import type { Channel, PlanTier } from '../types/tv';
 import { PLAN_RANK } from '../types/tv';
@@ -27,6 +27,10 @@ interface VideoPlayerProps {
   onPrevChannel: () => void;
   onNextChannel: () => void;
   onOpenGuide: () => void;
+  onOpenChannelList?: () => void;
+  controlsVisible?: boolean;
+  onUserActivity?: () => void;
+  edgeToEdge?: boolean;
 }
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
@@ -37,37 +41,23 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   onPrevChannel,
   onNextChannel,
   onOpenGuide,
+  onOpenChannelList,
+  controlsVisible = true,
+  onUserActivity,
+  edgeToEdge = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
-  const hideTimerRef = useRef<number | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(true);
-  const [isMuted, setIsMuted] = useState(false);
-  const [volume, setVolume] = useState(0.85);
+  const [autoplayMuted, setAutoplayMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [streamState, setStreamState] = useState<'loading' | 'playing' | 'error'>('loading');
   const [errorReason, setErrorReason] = useState<string>('');
-  const [showOverlay, setShowOverlay] = useState(true);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const isLocked = channel ? PLAN_RANK[viewerPlan] < PLAN_RANK[channel.minPlan] : false;
-
-  const bumpOverlay = () => {
-    setShowOverlay(true);
-    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-    hideTimerRef.current = window.setTimeout(() => {
-      setShowOverlay(false);
-    }, 4500);
-  };
-
-  useEffect(() => {
-    bumpOverlay();
-    return () => {
-      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-    };
-  }, [channel?.id]);
 
   // Attach HLS.js or native video stream
   useEffect(() => {
@@ -97,19 +87,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const isHlsUrl = url.toLowerCase().includes('.m3u8');
 
     const tryAutoplay = () => {
-      video.volume = volume;
-      video.muted = isMuted;
+      video.volume = 1;
+      video.muted = false;
       const playPromise = video.play();
       if (playPromise !== undefined) {
         playPromise
           .then(() => {
             setIsPlaying(true);
+            setAutoplayMuted(false);
             setStreamState('playing');
           })
           .catch(() => {
-            // Browser autoplay policy blocked unmuted autoplay -> fall back to muted autoplay seamlessly
+            // Browser autoplay policy blocked unmuted autoplay -> start muted and unmute on first interaction
             video.muted = true;
-            setIsMuted(true);
+            setAutoplayMuted(true);
             video
               .play()
               .then(() => {
@@ -168,8 +159,26 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
 
     return cleanup;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel?.id, channel?.streamUrl, isLocked, reloadNonce]);
+
+  // Automatically unmute on first TV remote keypress or click if browser policy started muted
+  useEffect(() => {
+    if (!autoplayMuted) return;
+    const unmuteOnInteract = () => {
+      const video = videoRef.current;
+      if (video && video.muted) {
+        video.muted = false;
+        video.volume = 1;
+        setAutoplayMuted(false);
+      }
+    };
+    window.addEventListener('keydown', unmuteOnInteract, { once: true });
+    window.addEventListener('pointerdown', unmuteOnInteract, { once: true });
+    return () => {
+      window.removeEventListener('keydown', unmuteOnInteract);
+      window.removeEventListener('pointerdown', unmuteOnInteract);
+    };
+  }, [autoplayMuted]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -179,24 +188,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  // Keyboard shortcuts for player (M = mute, F = fullscreen, Space = play/pause)
+  // Keyboard shortcuts for player (F = fullscreen, Space = play/pause)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if (e.key === 'm' || e.key === 'M') {
-        e.preventDefault();
-        toggleMute();
-        bumpOverlay();
-      } else if (e.key === 'f' || e.key === 'F') {
+      if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         toggleFullscreen();
-        bumpOverlay();
+        onUserActivity?.();
       } else if (e.key === ' ' && !isLocked) {
         e.preventDefault();
         togglePlay();
-        bumpOverlay();
+        onUserActivity?.();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -214,22 +219,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
   };
 
-  const toggleMute = () => {
+  const unmuteManually = () => {
     const video = videoRef.current;
     if (!video) return;
-    const nextMuted = !video.muted;
-    video.muted = nextMuted;
-    setIsMuted(nextMuted);
-  };
-
-  const handleVolumeChange = (val: number) => {
-    const video = videoRef.current;
-    setVolume(val);
-    if (video) {
-      video.volume = val;
-      video.muted = val === 0;
-      setIsMuted(val === 0);
-    }
+    video.muted = false;
+    video.volume = 1;
+    setAutoplayMuted(false);
   };
 
   const toggleFullscreen = () => {
@@ -242,12 +237,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
   };
 
+  const showBar = controlsVisible || !isPlaying || streamState !== 'playing';
+
   if (!channel) {
     return (
-      <div className="aspect-video w-full rounded-2xl bg-[#0E1C17]/85 backdrop-blur-md border border-amber-200/15 flex flex-col items-center justify-center p-8 text-center space-y-3">
+      <div
+        className={`w-full flex flex-col items-center justify-center p-8 text-center space-y-3 bg-black ${
+          edgeToEdge ? 'h-screen' : 'aspect-video rounded-2xl border border-amber-200/15'
+        }`}
+      >
         <Tv className="w-10 h-10 text-amber-300/70" />
         <p className="text-lg font-display font-semibold text-white">Selecciona un canal para comenzar</p>
-        <p className="text-sm text-slate-300">Usa la guía o las flechas del control remoto para sintonizar.</p>
+        <p className="text-sm text-slate-300">Usa las flechas o CH+ / CH- del control remoto para sintonizar.</p>
       </div>
     );
   }
@@ -255,12 +256,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   return (
     <div
       ref={containerRef}
-      onMouseMove={bumpOverlay}
-      onClick={bumpOverlay}
-      onFocusCapture={bumpOverlay}
-      className="relative aspect-video w-full rounded-2xl overflow-hidden bg-[#050C09] border border-amber-200/20 shadow-[0_20px_60px_rgba(0,0,0,0.6)] group select-none"
+      onMouseMove={onUserActivity}
+      onClick={onUserActivity}
+      onFocusCapture={onUserActivity}
+      className={`relative w-full overflow-hidden bg-black select-none ${
+        edgeToEdge
+          ? 'h-screen w-screen rounded-none border-0'
+          : 'aspect-video rounded-2xl border border-amber-200/20 shadow-[0_20px_60px_rgba(0,0,0,0.6)]'
+      }`}
     >
-      {/* Underlying live video element */}
+      {/* Underlying live video element filling 100% of the Smart TV stage */}
       {!isLocked && (
         <video
           ref={videoRef}
@@ -280,9 +285,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             src={channel.artworkUrl || ARTWORK_ASSETS.llanosHorizon}
             alt={channel.name}
             referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover opacity-45"
+            className="absolute inset-0 w-full h-full object-cover opacity-40"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/92 via-[#07110E]/65 to-[#07110E]/45" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-[#07110E]/68 to-black/55" />
 
           <div className="relative z-10 text-center px-6 max-w-md space-y-4">
             {isLocked ? (
@@ -302,10 +307,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               </>
             ) : streamState === 'loading' ? (
               <>
-                <div className="w-10 h-10 rounded-full border-2 border-[#6BBF1A]/30 border-t-[#80D926] animate-spin mx-auto" />
+                <div className="w-11 h-11 rounded-full border-2 border-[#6BBF1A]/30 border-t-[#85E62E] animate-spin mx-auto" />
                 <div className="space-y-1">
-                  <p className="font-display text-lg font-semibold text-white">
-                    Sintonizando {String(channel.number).padStart(3, '0')} · {channel.name}
+                  <p className="font-display text-xl font-semibold text-white">
+                    Sintonizando CH {String(channel.number).padStart(3, '0')} · {channel.name}
                   </p>
                   <p className="text-xs text-slate-300">Conectando señal {channel.quality} en vivo</p>
                 </div>
@@ -338,20 +343,21 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         </div>
       )}
 
-      {/* Broadcast OSD & Controls Overlay (Measured Scrim) */}
+      {/* Broadcast OSD & Controls Overlay (Auto-hides cleanly after 4s inactivity; zero volume slider) */}
       <div
-        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/65 to-transparent pt-16 pb-5 px-5 md:px-7 transition-opacity duration-200 ${
-          showOverlay || !isPlaying || streamState !== 'playing'
-            ? 'opacity-100'
-            : 'opacity-0 group-hover:opacity-100'
+        aria-hidden={!showBar}
+        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/70 to-transparent pt-20 pb-6 px-6 md:px-10 transition-all duration-300 ${
+          showBar
+            ? 'opacity-100 translate-y-0 pointer-events-auto'
+            : 'opacity-0 translate-y-4 pointer-events-none'
         }`}
       >
-        <div className="flex flex-col gap-4">
-          {/* Channel & EPG Metadata Row (Zero-Pill Clean Typography) */}
+        <div className="max-w-[1440px] mx-auto flex flex-col gap-4">
+          {/* Channel & EPG Metadata Row */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <div className="flex items-center gap-2.5 text-xs text-slate-300">
-                <span className="font-mono tabular-nums font-semibold text-[#80D926]">
+                <span className="font-mono tabular-nums font-semibold text-[#85E62E]">
                   CH {String(channel.number).padStart(3, '0')}
                 </span>
                 <span aria-hidden="true">·</span>
@@ -361,7 +367,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 <span aria-hidden="true">·</span>
                 <span className="font-mono tabular-nums">{channel.programSchedule}</span>
               </div>
-              <h2 className="font-display text-xl md:text-2xl font-bold text-white truncate">
+              <h2 className="font-display text-2xl md:text-3xl font-bold text-white truncate">
                 {channel.name}
               </h2>
               <p className="text-sm text-slate-200 truncate">
@@ -372,12 +378,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               </p>
             </div>
 
-            {isMuted && streamState === 'playing' && !isLocked && (
+            {autoplayMuted && streamState === 'playing' && !isLocked && (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  toggleMute();
+                  unmuteManually();
                 }}
                 className="tv-focus self-start sm:self-end inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#071104] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -387,9 +393,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             )}
           </div>
 
-          {/* Control Bar */}
-          <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/15">
-            <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Clean Smart TV Control Bar (no on-screen volume slider; TV remote controls physical volume) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/15">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={(e) => {
@@ -398,7 +404,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 }}
                 disabled={isLocked}
                 aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-                className="tv-focus w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer"
+                className="tv-focus w-10 h-10 rounded-lg bg-white/12 hover:bg-white/22 disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer"
               >
                 {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
               </button>
@@ -410,8 +416,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   onPrevChannel();
                 }}
                 aria-label="Canal anterior"
-                title="Canal anterior"
-                className="tv-focus h-10 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-mono font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                className="tv-focus h-10 px-3.5 rounded-lg bg-white/12 hover:bg-white/22 text-white text-xs font-mono font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <ChevronDown className="w-4 h-4" />
                 CH-
@@ -424,40 +429,28 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   onNextChannel();
                 }}
                 aria-label="Canal siguiente"
-                title="Canal siguiente"
-                className="tv-focus h-10 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-mono font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                className="tv-focus h-10 px-3.5 rounded-lg bg-white/12 hover:bg-white/22 text-white text-xs font-mono font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
               >
                 CH+
                 <ChevronUp className="w-4 h-4" />
               </button>
 
-              <div className="hidden sm:flex items-center gap-2 ml-2">
+              {onOpenChannelList && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    toggleMute();
+                    onOpenChannelList();
                   }}
-                  aria-label={isMuted ? 'Activar sonido' : 'Silenciar'}
-                  className="tv-focus w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+                  className="tv-focus h-10 px-3.5 rounded-lg bg-[#6BBF1A]/20 hover:bg-[#6BBF1A]/32 border border-[#85E62E]/40 text-[#B7F86E] text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  <ListVideo className="w-4 h-4" />
+                  Canales
                 </button>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={isMuted ? 0 : volume}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                  aria-label="Volumen"
-                  className="tv-focus w-20 rounded-md accent-[#6BBF1A] cursor-pointer"
-                />
-              </div>
+              )}
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={(e) => {
@@ -465,13 +458,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   onToggleFavorite(channel);
                 }}
                 aria-label={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
-                className={`tv-focus h-10 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`tv-focus h-10 px-3.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   isFavorite
-                    ? 'bg-[#6BBF1A]/20 border-[#6BBF1A] text-[#80D926]'
-                    : 'bg-white/10 border-transparent text-white hover:bg-white/20'
+                    ? 'bg-[#6BBF1A]/20 border-[#6BBF1A] text-[#85E62E]'
+                    : 'bg-white/12 border-transparent text-white hover:bg-white/22'
                 }`}
               >
-                <Star className={`w-4 h-4 ${isFavorite ? 'fill-[#80D926]' : ''}`} />
+                <Star className={`w-4 h-4 ${isFavorite ? 'fill-[#85E62E]' : ''}`} />
                 <span className="hidden md:inline">{isFavorite ? 'Favorito' : 'Guardar'}</span>
               </button>
 
@@ -481,7 +474,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   e.stopPropagation();
                   onOpenGuide();
                 }}
-                className="tv-focus h-10 px-3.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
+                className="tv-focus h-10 px-3.5 rounded-lg bg-white/12 hover:bg-white/22 text-white text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
               >
                 Guía EPG
               </button>
@@ -493,11 +486,29 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   toggleFullscreen();
                 }}
                 aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
-                className="tv-focus w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+                className="tv-focus w-10 h-10 rounded-lg bg-white/12 hover:bg-white/22 text-white flex items-center justify-center transition-colors cursor-pointer"
               >
                 {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
               </button>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300/80">
+            <span>
+              <strong className="font-mono text-amber-200">↑ / ↓ / CH+ / CH-</strong> Cambiar canal
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <strong className="font-mono text-amber-200">← / OK</strong> Lista rápida de canales
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <strong className="font-mono text-amber-200">→ / Menú</strong> Mostrar controles
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <strong className="font-mono text-amber-200">0–9</strong> Sintonizar directo
+            </span>
           </div>
         </div>
       </div>
