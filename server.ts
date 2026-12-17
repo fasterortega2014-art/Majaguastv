@@ -1,0 +1,73 @@
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  handleTikTokLiveRequest,
+  handleTikTokStreamProxy,
+} from './server/tiktokResolver.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PORT = Number(process.env.PORT || 3000);
+const isProduction = process.env.NODE_ENV === 'production';
+
+async function startServer() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  // TikTok Live HLS extractor & strict-allowlist HLS segment relay
+  app.get('/api/tiktok-live', async (req, res) => {
+    await handleTikTokLiveRequest(req, res);
+  });
+
+  app.get('/api/tiktok-stream', async (req, res) => {
+    await handleTikTokStreamProxy(req, res);
+  });
+
+  if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders(res, filePath) {
+          if (
+            filePath.endsWith('index.html') ||
+            filePath.endsWith('version.json') ||
+            filePath.endsWith('sw.js') ||
+            filePath.endsWith('registerSW.js')
+          ) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          }
+        },
+      })
+    );
+
+    const indexHtml = path.resolve(distDir, 'index.html');
+    app.get('*', (_req, res) => {
+      if (fs.existsSync(indexHtml)) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        res.sendFile(indexHtml);
+      } else {
+        res.status(404).send('Build not found. Run npm run build first.');
+      }
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`MAJAGUAS.NET16 TV server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

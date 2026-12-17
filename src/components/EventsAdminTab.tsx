@@ -11,6 +11,8 @@ import {
   X,
   PauseCircle,
   PlayCircle,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import {
   EVENT_CATEGORIES,
@@ -49,11 +51,62 @@ export const EventsAdminTab: React.FC<EventsAdminTabProps> = ({ events, onBanner
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [testingTikTok, setTestingTikTok] = useState(false);
+  const [tiktokCheckResult, setTiktokCheckResult] = useState<{
+    tone: 'live' | 'offline' | 'error';
+    text: string;
+  } | null>(null);
 
   const resolvedPreview = useMemo(
     () => (streamUrl.trim() ? resolveLiveStream(streamUrl) : null),
     [streamUrl]
   );
+
+  const handleTestTikTokLive = async () => {
+    if (!streamUrl.trim()) return;
+    setTestingTikTok(true);
+    setTiktokCheckResult(null);
+    try {
+      const res = await fetch(
+        `/api/tiktok-live?url=${encodeURIComponent(streamUrl.trim())}`,
+        { cache: 'no-store' }
+      );
+      const data = (await res.json()) as {
+        ok?: boolean;
+        username?: string;
+        title?: string;
+        isLive?: boolean;
+        viewerCount?: number;
+        error?: string;
+      };
+      if (data.ok && data.isLive) {
+        if (!title.trim() && data.title) {
+          setTitle(data.title.slice(0, EVENT_LIMITS.TITLE_MAX));
+        }
+        setTiktokCheckResult({
+          tone: 'live',
+          text: `¡@${data.username} está EN VIVO ahora! (${data.viewerCount ?? 0} viendo) · Video listo para verse directo en la app.`,
+        });
+      } else if (data.ok && !data.isLive) {
+        setTiktokCheckResult({
+          tone: 'offline',
+          text: `Cuenta @${data.username} encontrada, pero no está transmitiendo en este momento. Puedes publicarla igual y el TV arrancará solo cuando inicie.`,
+        });
+      } else {
+        setTiktokCheckResult({
+          tone: 'error',
+          text: data.error || 'No se pudo verificar esa cuenta de TikTok.',
+        });
+      }
+    } catch {
+      setTiktokCheckResult({
+        tone: 'error',
+        text: 'No se pudo contactar el verificador de TikTok Live.',
+      });
+    } finally {
+      setTestingTikTok(false);
+    }
+  };
 
   const resetForm = () => {
     setEditing(null);
@@ -241,33 +294,68 @@ export const EventsAdminTab: React.FC<EventsAdminTabProps> = ({ events, onBanner
             required
             maxLength={EVENT_LIMITS.URL_MAX}
             value={streamUrl}
-            onChange={(e) => setStreamUrl(e.target.value)}
-            placeholder="https://youtube.com/live/... · https://facebook.com/.../videos/... · https://tiktok.com/@usuario/live"
+            onChange={(e) => {
+              setStreamUrl(e.target.value);
+              setTiktokCheckResult(null);
+            }}
+            placeholder="https://www.tiktok.com/@usuario/live · https://youtube.com/live/... · https://facebook.com/..."
             className="tv-focus w-full px-3.5 py-2.5 rounded-lg bg-[#0A1712] border border-white/12 text-xs font-mono text-white placeholder-slate-500 focus:border-[#85E62E]"
           />
 
           {resolvedPreview ? (
-            <div
-              className={`flex items-start gap-2 text-[11px] pt-1 ${
-                resolvedPreview.supportsDirectTvEmbed ? 'text-[#85E62E]' : 'text-amber-200'
-              }`}
-            >
-              {resolvedPreview.supportsDirectTvEmbed ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+            <div className="space-y-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#85E62E]">
+                <div className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>{resolvedPreview.platformLabel} detectado:</strong>{' '}
+                    {resolvedPreview.mode === 'tiktok_live'
+                      ? 'La app extrae el video en vivo de TikTok y lo reproduce directo dentro del Smart TV (si aún no empieza, espera automáticamente).'
+                      : 'Se reproducirá directamente a pantalla completa dentro de la app en todos los Smart TV y teléfonos.'}
+                  </span>
+                </div>
+                {resolvedPreview.mode === 'tiktok_live' && (
+                  <button
+                    type="button"
+                    disabled={testingTikTok}
+                    onClick={() => void handleTestTikTokLive()}
+                    className="tv-focus shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#6BBF1A]/20 hover:bg-[#6BBF1A]/32 border border-[#85E62E]/45 text-[#B7F86E] text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {testingTikTok ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    Verificar TikTok Live
+                  </button>
+                )}
+              </div>
+
+              {tiktokCheckResult && (
+                <div
+                  className={`rounded-lg px-3 py-2 text-[11px] border flex items-start gap-2 ${
+                    tiktokCheckResult.tone === 'live'
+                      ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-200'
+                      : tiktokCheckResult.tone === 'offline'
+                        ? 'bg-amber-500/12 border-amber-300/35 text-amber-200'
+                        : 'bg-red-500/12 border-red-400/35 text-red-200'
+                  }`}
+                >
+                  {tiktokCheckResult.tone === 'live' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#85E62E]" />
+                  ) : (
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  )}
+                  <span>{tiktokCheckResult.text}</span>
+                </div>
               )}
-              <span>
-                <strong>{resolvedPreview.platformLabel} detectado:</strong>{' '}
-                {resolvedPreview.supportsDirectTvEmbed
-                  ? 'Se reproducirá directamente a pantalla completa dentro de la app en todos los Smart TV y teléfonos.'
-                  : 'TikTok bloquea sus Lives dentro de pantallas TV, así que se mostrará con un código QR grande en pantalla para abrirlo al instante. (Para verlo directo en el TV te recomendamos YouTube Live o Facebook Live público).'}
-              </span>
             </div>
           ) : (
-            <p className="text-[11px] text-slate-400">
-              Consejo: <span className="text-[#85E62E]">YouTube Live</span> y{' '}
-              <span className="text-[#85E62E]">Facebook Live (público)</span> abren directo a pantalla completa en todos los televisores. También puedes pegar enlaces de YouTube o Facebook en cualquier canal de <strong>Canales IPTV</strong> (ej. CH 100).
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Compatible con <span className="text-[#85E62E]">TikTok Live</span> (pega{' '}
+              <span className="font-mono text-slate-200">https://www.tiktok.com/@usuario/live</span>),{' '}
+              <span className="text-[#85E62E]">YouTube Live</span>,{' '}
+              <span className="text-[#85E62E]">Facebook Live</span> y enlaces <span className="font-mono">.m3u8</span>. También funcionan directo en cualquier canal de <strong>Canales IPTV</strong> (ej. CH 100).
             </p>
           )}
         </div>

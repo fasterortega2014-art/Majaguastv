@@ -61,12 +61,16 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          navigateFallbackDenylist: [/^\/version\.json/],
+          navigateFallbackDenylist: [/^\/version\.json/, /^\/api\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             {
               urlPattern: /\/version\.json$/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /\/api\//i,
               handler: 'NetworkOnly',
             },
             {

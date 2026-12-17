@@ -1,6 +1,6 @@
 import type { EventPlatform } from '../types/tv';
 
-export type ResolvedStreamMode = 'iframe' | 'hls_video' | 'tiktok_live_qr';
+export type ResolvedStreamMode = 'iframe' | 'hls_video' | 'tiktok_live';
 
 export interface ResolvedLiveStream {
   platform: EventPlatform;
@@ -85,10 +85,9 @@ function resolveFacebookEmbed(rawUrl: string): string | null {
 
 /**
  * Detects TikTok video embeds (/video/ID) vs TikTok Live (/@user/live or shortlinks).
- * Note: TikTok blocks iframe embedding on live pages via X-Frame-Options/CSP,
- * so TikTok Live links cleanly use QR-to-phone + direct launch fallback.
+ * TikTok Live streams are extracted server-side via /api/tiktok-live into an in-app HLS stream.
  */
-function resolveTikTok(rawUrl: string): { mode: 'iframe' | 'tiktok_live_qr'; embedUrl: string | null } | null {
+function resolveTikTok(rawUrl: string): { mode: 'iframe' | 'tiktok_live'; embedUrl: string | null } | null {
   try {
     const parsed = new URL(rawUrl);
     const host = parsed.hostname.replace(/^(www|m)\./, '').toLowerCase();
@@ -101,7 +100,7 @@ function resolveTikTok(rawUrl: string): { mode: 'iframe' | 'tiktok_live_qr'; emb
         };
       }
       return {
-        mode: 'tiktok_live_qr',
+        mode: 'tiktok_live',
         embedUrl: null,
       };
     }
@@ -165,7 +164,7 @@ export function resolveLiveStream(rawUrl: string): ResolvedLiveStream {
         mode: tk.mode,
         embedUrl: tk.embedUrl,
         originalUrl: trimmed,
-        supportsDirectTvEmbed: tk.mode === 'iframe',
+        supportsDirectTvEmbed: true,
       };
     }
   }
