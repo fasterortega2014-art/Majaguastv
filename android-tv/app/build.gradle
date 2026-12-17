@@ -2,9 +2,6 @@ plugins {
     id 'com.android.application'
 }
 
-def rawUrl = (project.findProperty("TV_APP_URL") ?: System.getenv("TV_APP_URL") ?: "https://vercel.app").toString().trim()
-def tvAppUrl = rawUrl.isEmpty() ? "https://vercel.app" : rawUrl
-
 android {
     namespace 'com.majaguas.net16.tv'
     compileSdk 34
@@ -13,14 +10,8 @@ android {
         applicationId "com.majaguas.net16.tv"
         minSdk 21
         targetSdk 34
-        versionCode 2
-        versionName "1.0.1"
-
-        buildConfigField "String", "TV_APP_URL", "\"${tvAppUrl}\""
-    }
-
-    buildFeatures {
-        buildConfig true
+        versionCode 3
+        versionName "1.0.2"
     }
 
     buildTypes {
@@ -34,8 +25,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
     }
 
     lint {
@@ -45,5 +36,4 @@ android {
 }
 
 dependencies {
-    // Pure Android SDK Activity + WebView: zero androidx or LeanbackActivity runtime crashes
 }

@@ -5,11 +5,6 @@ on:
     branches:
       - '**'
   workflow_dispatch:
-    inputs:
-      tv_app_url:
-        description: 'URL web que cargará la app Android TV (por defecto https://vercel.app)'
-        required: false
-        default: 'https://vercel.app'
 
 jobs:
   build-android-tv-apk:
@@ -30,20 +25,6 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Resolve Android TV Web URL
-        id: url
-        shell: bash
-        run: |
-          APP_URL="${{ inputs.tv_app_url }}"
-          if [ -z "$APP_URL" ]; then
-            APP_URL="${{ vars.TV_APP_URL }}"
-          fi
-          if [ -z "$APP_URL" ]; then
-            APP_URL="https://vercel.app"
-          fi
-          echo "tv_app_url=$APP_URL" >> "$GITHUB_OUTPUT"
-          echo "Compilando APK Android TV apuntando a: $APP_URL"
-
       - name: Accept Android SDK licenses
         shell: bash
         run: |
@@ -53,7 +34,7 @@ jobs:
 
       - name: Build Android TV APK
         working-directory: android-tv
-        run: gradle assembleDebug -PTV_APP_URL="${{ steps.url.outputs.tv_app_url }}" --no-daemon
+        run: gradle assembleDebug --no-daemon
 
       - name: Prepare APK filename
         run: |

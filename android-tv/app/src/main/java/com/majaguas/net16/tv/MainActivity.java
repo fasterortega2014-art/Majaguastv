@@ -10,14 +10,9 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
-import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -32,7 +27,7 @@ import java.io.StringWriter;
 
 public class MainActivity extends Activity {
 
-    private static final String DEFAULT_URL = "https://vercel.app";
+    private static final String APP_URL = "https://vercel.app";
 
     private FrameLayout rootContainer;
     private WebView webView;
@@ -41,7 +36,6 @@ public class MainActivity extends Activity {
     private LinearLayout errorOverlay;
     private TextView errorTitleView;
     private TextView errorDetailView;
-    private String targetUrl = DEFAULT_URL;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -49,9 +43,6 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         try {
-            targetUrl = resolveTargetUrl();
-
-            // Keep Smart TV display awake during live streaming
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
             rootContainer = new FrameLayout(this);
@@ -68,37 +59,19 @@ public class MainActivity extends Activity {
             errorOverlay.setVisibility(View.GONE);
             rootContainer.addView(errorOverlay);
 
-            // Attach view hierarchy FIRST before touching window insets / fullscreen APIs
             setContentView(rootContainer);
 
-            // Safely apply immersive fullscreen AFTER decor view is attached (prevents Android 11+ NPE)
-            rootContainer.post(new Runnable() {
+            webView.post(new Runnable() {
                 @Override
                 public void run() {
-                    enableImmersiveFullscreen();
                     focusWebView();
                 }
             });
 
-            webView.loadUrl(targetUrl);
+            webView.loadUrl(APP_URL);
         } catch (Throwable t) {
             showFatalStartupError(t);
         }
-    }
-
-    private String resolveTargetUrl() {
-        try {
-            String configured = BuildConfig.TV_APP_URL;
-            if (configured != null) {
-                String trimmed = configured.trim();
-                if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-                    return trimmed;
-                }
-            }
-        } catch (Throwable ignored) {
-            // Fall back to default URL
-        }
-        return DEFAULT_URL;
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -110,7 +83,6 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
-        // Immediate D-pad / TV remote focus
         wv.setFocusable(true);
         wv.setFocusableInTouchMode(true);
         wv.requestFocus();
@@ -132,7 +104,6 @@ public class MainActivity extends Activity {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         }
 
-        // CookieManager wrapped safely so stripped TV ROMs cannot crash startup
         try {
             CookieManager cookieManager = CookieManager.getInstance();
             cookieManager.setAcceptCookie(true);
@@ -140,15 +111,10 @@ public class MainActivity extends Activity {
                 cookieManager.setAcceptThirdPartyCookies(wv, true);
             }
         } catch (Throwable ignored) {
-            // Continue without third-party cookie config if unavailable
+            // Ignore if TV ROM restricts CookieManager
         }
 
         wv.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return false;
-            }
-
             @SuppressWarnings("deprecation")
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -168,24 +134,7 @@ public class MainActivity extends Activity {
                             null
                     );
                 } catch (Throwable ignored) {
-                    // Ignore JS evaluation errors on early load
-                }
-            }
-
-            @Override
-            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                super.onReceivedError(view, request, error);
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && request != null && request.isForMainFrame()) {
-                        CharSequence desc = error != null ? error.getDescription() : "Error de conexión";
-                        int code = error != null ? error.getErrorCode() : -1;
-                        showWebErrorOverlay(
-                                "No se pudo cargar MAJAGUAS.NET16 TV",
-                                "URL: " + targetUrl + "\nCódigo: " + code + "\nDetalle: " + desc
-                        );
-                    }
-                } catch (Throwable ignored) {
-                    // Ignore overlay display errors
+                    // Ignore early JS errors
                 }
             }
 
@@ -193,22 +142,17 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 super.onReceivedError(view, errorCode, description, failingUrl);
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-                    showWebErrorOverlay(
-                            "No se pudo cargar MAJAGUAS.NET16 TV",
-                            "URL: " + (failingUrl != null ? failingUrl : targetUrl)
-                                    + "\nCódigo: " + errorCode + "\nDetalle: " + description
-                    );
+                try {
+                    String urlText = failingUrl != null ? failingUrl : APP_URL;
+                    if (urlText.startsWith(APP_URL)) {
+                        showWebErrorOverlay(
+                                "No se pudo cargar MAJAGUAS.NET16 TV",
+                                "URL: " + urlText + "\nCódigo: " + errorCode + "\nDetalle: " + description
+                        );
+                    }
+                } catch (Throwable ignored) {
+                    // Ignore error overlay failures
                 }
-            }
-
-            @Override
-            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                showWebErrorOverlay(
-                        "El motor de video se reinició",
-                        "Presiona Reintentar para volver a abrir MAJAGUAS.NET16 TV."
-                );
-                return true;
             }
         });
 
@@ -232,7 +176,6 @@ public class MainActivity extends Activity {
                                     ViewGroup.LayoutParams.MATCH_PARENT
                             )
                     );
-                    enableImmersiveFullscreen();
                 } catch (Throwable ignored) {
                     // Ignore fullscreen video view errors
                 }
@@ -254,7 +197,6 @@ public class MainActivity extends Activity {
                         webView.setVisibility(View.VISIBLE);
                     }
                     focusWebView();
-                    enableImmersiveFullscreen();
                 } catch (Throwable ignored) {
                     // Ignore cleanup errors
                 }
@@ -307,7 +249,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 hideErrorOverlay();
                 if (webView != null) {
-                    webView.loadUrl(targetUrl);
+                    webView.loadUrl(APP_URL);
                     focusWebView();
                 }
             }
@@ -397,7 +339,6 @@ public class MainActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
-            enableImmersiveFullscreen();
             focusWebView();
         }
     }
@@ -409,7 +350,6 @@ public class MainActivity extends Activity {
             if (webView != null) {
                 webView.onResume();
             }
-            enableImmersiveFullscreen();
             focusWebView();
         } catch (Throwable ignored) {
             // Ignore resume error
@@ -467,39 +407,6 @@ public class MainActivity extends Activity {
                 || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
                 || keyCode == KeyEvent.KEYCODE_ENTER
                 || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER;
-    }
-
-    @SuppressWarnings("deprecation")
-    private void enableImmersiveFullscreen() {
-        try {
-            if (getWindow() == null) {
-                return;
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                getWindow().setDecorFitsSystemWindows(false);
-                WindowInsetsController controller = getWindow().getInsetsController();
-                if (controller != null) {
-                    controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                    controller.setSystemBarsBehavior(
-                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    );
-                }
-            } else {
-                View decorView = getWindow().getDecorView();
-                if (decorView != null) {
-                    decorView.setSystemUiVisibility(
-                            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                                    | View.SYSTEM_UI_FLAG_FULLSCREEN
-                                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    );
-                }
-            }
-        } catch (Throwable ignored) {
-            // Never crash on manufacturer-customized TV window APIs
-        }
     }
 
     @Override
