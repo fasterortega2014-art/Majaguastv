@@ -1,0 +1,790 @@
+import type { Channel, ChannelCategory, Movie, PlanTier, VideoQuality } from '../types/tv';
+
+export const BRAND_LOGO_PATH = '/assets/majaguas-logo-transparent.png';
+
+export const ARTWORK_ASSETS = {
+  llanosBackdrop: '/src/assets/images/llanos_sunset_backdrop_1797475745563.jpg',
+  llanosHorizon: '/src/assets/images/llanos_twilight_horizon_1797475745696.jpg',
+  heroBackdrop: '/src/assets/images/tv_hero_cinema_backdrop_1797427829071.jpg',
+  sports: '/src/assets/images/channel_sports_live_1797427831684.jpg',
+  cinema: '/src/assets/images/channel_cinema_hd_1797427831847.jpg',
+  news: '/src/assets/images/channel_news_studio_1797427828791.jpg',
+  nature: '/src/assets/images/channel_nature_4k_1797427833430.jpg',
+  kids: '/src/assets/images/channel_kids_family_1797427831356.jpg',
+} as const;
+
+/**
+ * Curated lineup of 22 live Spanish-language free-to-air & official FAST HLS (.m3u8) channels
+ * verified end-to-end (master manifest, media playlist, and segments HTTP 200/206 with CORS).
+ * Categories: Noticias, Latinos, Nacionales, Deportes, Novelas, Cine.
+ */
+export const DEFAULT_CHANNELS: Channel[] = [
+  // --- NOTICIAS EN ESPAÑOL ---
+  {
+    id: 'ch_101_dw_espanol',
+    number: 101,
+    name: 'DW Español',
+    category: 'Noticias',
+    streamUrl: 'https://dwamdstream104.akamaized.net/hls/live/2015530/dwstream104/master.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.news,
+    currentProgram: 'DW Noticias — Actualidad Internacional en Vivo',
+    nextProgram: 'Enlace Latinoamérica y Economía',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_102_france24_es',
+    number: 102,
+    name: 'France 24 Español',
+    category: 'Noticias',
+    streamUrl: 'https://live.france24.com/hls/live/2037220-b/F24_ES_HI_HLS/master_5000.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.news,
+    currentProgram: 'El Diario Internacional en Vivo',
+    nextProgram: 'Análisis y Mundo Latino',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_103_cnn_espanol_fast',
+    number: 103,
+    name: 'CNN en Español',
+    category: 'Noticias',
+    streamUrl: 'https://amg00803-cnnfast-amg00803c3-lg-es-5477.playouts.now.amagi.tv/playlist.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.news,
+    currentProgram: 'Panorama Mundial y América Latina',
+    nextProgram: 'Actualidad Económica y Deportes',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_104_canal26_noticias',
+    number: 104,
+    name: 'Canal 26 Noticias',
+    category: 'Noticias',
+    streamUrl: 'https://stream-gtlc.telecentro.net.ar/hls/canal26hls/main.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.news,
+    currentProgram: '26 En Vivo — Noticias de Latinoamérica',
+    nextProgram: 'Resumen Informativo Nocturno',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_105_rtve_24h',
+    number: 105,
+    name: '24 Horas RTVE',
+    category: 'Noticias',
+    streamUrl: 'https://rtvelivestream.rtve.es/rtvesec/24h/24h_main_dvr.m3u8',
+    quality: 'HD',
+    artworkUrl: ARTWORK_ASSETS.news,
+    currentProgram: 'Telediario 24 Horas en Directo',
+    nextProgram: 'La Noche en 24H',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_106_estrella_news',
+    number: 106,
+    name: 'Estrella News',
+    category: 'Noticias',
+    streamUrl: 'https://estrella-news-oando.amagi.tv/playlist.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.news,
+    currentProgram: 'Noticiero Hispano en Vivo',
+    nextProgram: 'En Vivo con la Comunidad',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_107_telesur_hd',
+    number: 107,
+    name: 'TeleSUR HD',
+    category: 'Noticias',
+    streamUrl: 'https://mblesmain01.telesur.ultrabase.net/mbliveMain/hd/playlist.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.news,
+    currentProgram: 'Edición Central — Noticias de Nuestra América',
+    nextProgram: 'Reportajes Especiales',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+
+  // --- LATINOS Y NACIONALES ---
+  {
+    id: 'ch_201_venevision_int',
+    number: 201,
+    name: 'Venevisión Internacional',
+    category: 'Latinos',
+    streamUrl: 'https://vod2live.univtec.com/manifest/4c41c0d8-e2e4-43cc-bd43-79afe715e1b3.m3u8',
+    quality: 'HD',
+    artworkUrl: '',
+    currentProgram: 'Entretenimiento, Variedades y Novelas',
+    nextProgram: 'Programación Estelar Latina',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_202_globovision',
+    number: 202,
+    name: 'Globovisión',
+    category: 'Nacionales',
+    streamUrl: 'https://59d39900ebfb8.streamlock.net/globo-720p/globo-720p/playlist.m3u8',
+    quality: 'HD',
+    artworkUrl: ARTWORK_ASSETS.news,
+    currentProgram: 'Noticias Globovisión — Señal Nacional en Vivo',
+    nextProgram: 'Análisis y Opinión',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_203_azteca_uno',
+    number: 203,
+    name: 'Azteca Uno +1',
+    category: 'Latinos',
+    streamUrl: 'https://azt-oo.otteravision.com/out/v1/da53d7d388be437e92bf8f464018eb48/index.m3u8',
+    quality: 'HD',
+    artworkUrl: '',
+    currentProgram: 'Señal Latina — Variedades y Series',
+    nextProgram: 'Hechos y Espectáculos',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_204_estrella_tv',
+    number: 204,
+    name: 'Estrella TV',
+    category: 'Latinos',
+    streamUrl: 'https://estrellatv-oando.amagi.tv/playlist.m3u8',
+    quality: 'FHD',
+    artworkUrl: '',
+    currentProgram: 'Shows Latinos, Comedia y Música',
+    nextProgram: 'Tengo Talento Mucho Talento',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_205_canela_tv',
+    number: 205,
+    name: 'Canela TV',
+    category: 'Latinos',
+    streamUrl: 'https://d3cx6yargdnl7q.cloudfront.net/canelatv.m3u8',
+    quality: 'FHD',
+    artworkUrl: '',
+    currentProgram: 'Entretenimiento Latino 24/7',
+    nextProgram: 'Cine y Series en Español',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_206_latina_tv_int',
+    number: 206,
+    name: 'Latina TV Internacional',
+    category: 'Latinos',
+    streamUrl: 'https://5790d294af2dc.streamlock.net/latinatv/latinatv/chunklist.m3u8',
+    quality: 'HD',
+    artworkUrl: '',
+    currentProgram: 'Magazine Latino en Vivo',
+    nextProgram: 'Variedades y Ritmo',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+
+  // --- DEPORTES EN ESPAÑOL ---
+  {
+    id: 'ch_301_bein_sports_xtra_es',
+    number: 301,
+    name: 'beIN SPORTS XTRA Español',
+    category: 'Deportes',
+    streamUrl: 'https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.sports,
+    currentProgram: 'Fútbol Internacional y Ligas en Español',
+    nextProgram: 'Resumen de Goles y Análisis',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_302_tyc_sports',
+    number: 302,
+    name: 'TyC Sports',
+    category: 'Deportes',
+    streamUrl:
+      'https://amg26268-amg26268c14-freelivesports-emea-10267.playouts.now.amagi.tv/ts-us-e2-n2/playlist/amg26268-sportsstudio-tycsports-freelivesportsemea/playlist.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.sports,
+    currentProgram: 'Fútbol Sudamericano, Debate y Deportes',
+    nextProgram: 'Sportia en Vivo',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_303_fifa_plus_es',
+    number: 303,
+    name: 'FIFA+ Hispanoamérica',
+    category: 'Deportes',
+    streamUrl:
+      'https://6c849fb3.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/TEctbXhfRklGQVBsdXNTcGFuaXNoLTFfSExT/playlist.m3u8',
+    quality: 'HD',
+    artworkUrl: ARTWORK_ASSETS.sports,
+    currentProgram: 'Partidos Históricos y Torneos FIFA en Español',
+    nextProgram: 'Documentales Mundialistas',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_304_itv_deportes',
+    number: 304,
+    name: 'ITV Deportes',
+    category: 'Deportes',
+    streamUrl: 'https://thm-it-roku.otteravision.com/thm/it/it.m3u8',
+    quality: 'HD',
+    artworkUrl: ARTWORK_ASSETS.sports,
+    currentProgram: 'Deportes Latinos — Béisbol, Boxeo y Fútbol',
+    nextProgram: 'Mesa Deportiva Nocturna',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+
+  // --- NOVELAS Y SERIES EN ESPAÑOL ---
+  {
+    id: 'ch_401_todo_novelas',
+    number: 401,
+    name: 'Todo Novelas',
+    category: 'Novelas',
+    streamUrl:
+      'https://dtsszjrztq9ti.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-yshah5p4v45g1/ToDoNovelas_ES.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.cinema,
+    currentProgram: 'Maratón de Telenovelas Latinas en Español',
+    nextProgram: 'Capítulo Estelar Sin Cortes',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_402_rcn_novelas',
+    number: 402,
+    name: 'RCN Novelas',
+    category: 'Novelas',
+    streamUrl: 'https://cdnlive.klicgo.net/rcnnovelas/live/playlist.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.cinema,
+    currentProgram: 'Grandes Telenovelas Colombianas 24/7',
+    nextProgram: 'Clásicos del Drama Latino',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_403_bbc_drama_es',
+    number: 403,
+    name: 'BBC Drama Español',
+    category: 'Novelas',
+    streamUrl: 'https://amg00793-amg00793c40-rakuten-es-5444.playouts.now.amagi.tv/playlist.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.cinema,
+    currentProgram: 'Series de Drama y Época Dobladas al Español',
+    nextProgram: 'Episodio de Estreno',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+
+  // --- CINE 24/7 EN ESPAÑOL ---
+  {
+    id: 'ch_501_runtime_espanol',
+    number: 501,
+    name: 'Runtime Español',
+    category: 'Cine',
+    streamUrl: 'https://run-rt-uh-roku.otteravision.com/run/rt_uh/rt_uh.m3u8',
+    quality: 'HD',
+    artworkUrl: ARTWORK_ASSETS.cinema,
+    currentProgram: 'Películas Completas en Español 24 Horas',
+    nextProgram: 'Función Nocturna de Cine',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_502_popcorn_central',
+    number: 502,
+    name: 'Popcorn Central Cine',
+    category: 'Cine',
+    streamUrl: 'https://oly-ftvpc.otteravision.com/oly/ftvpc/ftvpc.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.cinema,
+    currentProgram: 'Cine de Acción, Comedia y Suspenso',
+    nextProgram: 'Estreno de Medianoche',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_503_mytime_movie_es',
+    number: 503,
+    name: 'MyTime Movie Español',
+    category: 'Cine',
+    streamUrl: 'https://appletree-mytimespain-rakuten.amagi.tv/playlist.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.cinema,
+    currentProgram: 'Cine Contemporáneo — Acción, Thriller y Drama',
+    nextProgram: 'Estreno de la Noche en Español',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_504_squirrel2_series_es',
+    number: 504,
+    name: 'Squirrel 2 Series y Cine (España)',
+    category: 'Cine',
+    streamUrl: 'https://squirrel.cdn.plenitas.pro/squirreldos/hls/master.m3u8',
+    quality: 'HD',
+    artworkUrl: ARTWORK_ASSETS.heroBackdrop,
+    currentProgram: 'Cine y Series Dobladas al Español — TDT España',
+    nextProgram: 'Estreno Continuo en Español',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+
+  // --- INFANTIL Y COMIQUITAS EN ESPAÑOL ---
+  {
+    id: 'ch_601_clan_infantil',
+    number: 601,
+    name: 'Clan TV Infantil',
+    category: 'Infantil',
+    streamUrl: 'https://lge-lgla2.otteravision.com/lge/lgcla/lgcla.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.kids,
+    currentProgram: 'Comiquitas y Series Animadas en Español',
+    nextProgram: 'Aventuras Animadas para Toda la Familia',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_602_mr_bean_animado_es',
+    number: 602,
+    name: 'Mr. Bean Animado Español',
+    category: 'Infantil',
+    streamUrl:
+      'https://amg00627-amg00627c30-rakuten-es-3990.playouts.now.amagi.tv/playlist/amg00627-banijayfast-mrbeanescc-rakutenes/playlist.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.kids,
+    currentProgram: 'Maratón de Comiquitas — Mr. Bean Serie Animada',
+    nextProgram: 'Nuevas Aventuras Animadas',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+
+  // --- MÚSICA LATINA 24/7 ---
+  {
+    id: 'ch_701_sol_musica',
+    number: 701,
+    name: 'Sol Música',
+    category: 'Musica',
+    streamUrl:
+      'https://d2glyu450vvghm.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-21u4g5cjglv02/sm.m3u8',
+    quality: 'HD',
+    artworkUrl: '',
+    currentProgram: 'Éxitos Latinos, Pop en Español y Videoclips',
+    nextProgram: 'Top Semanal Música en Español',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_702_urbano_tv_latino',
+    number: 702,
+    name: 'Urbano TV Latino',
+    category: 'Musica',
+    streamUrl: 'https://59ef525c24caa.streamlock.net/tvurbano/tvurbano/playlist.m3u8',
+    quality: 'HD',
+    artworkUrl: '',
+    currentProgram: 'Reggaetón, Salsa, Bachata y Ritmos Latinos 24/7',
+    nextProgram: 'Mezclas Urbanas en Vivo',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+
+  // --- CANALES DE ESPAÑA (TDT / FAST) Y NACIONALES ADICIONALES ---
+  {
+    id: 'ch_108_canal_sur_noticias',
+    number: 108,
+    name: 'Canal Sur Noticias (España)',
+    category: 'Noticias',
+    streamUrl: 'https://cdnlive.codev8.net/rtvalive/smil:channel42.smil/playlist.m3u8',
+    quality: 'HD',
+    artworkUrl: ARTWORK_ASSETS.news,
+    currentProgram: 'Informativos de España y Andalucía en Directo',
+    nextProgram: 'Actualidad Española 24H',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_109_negocios_tv_es',
+    number: 109,
+    name: 'Negocios TV (España)',
+    category: 'Noticias',
+    streamUrl: 'https://streaming013.gestec-video.com/hls/negociostv.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.news,
+    currentProgram: 'Mercados, Economía y Actualidad Internacional',
+    nextProgram: 'Cierre de Mercados en Vivo',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_207_canal_sur_andalucia',
+    number: 207,
+    name: 'Canal Sur Andalucía (España)',
+    category: 'Entretenimiento',
+    streamUrl:
+      'https://dfk2a268yviz9.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-ddiii1m6jt6of/CanalSurAndaluciaES.m3u8',
+    quality: 'FHD',
+    artworkUrl: '',
+    currentProgram: 'Televisión Pública de España — Variedades y Cultura',
+    nextProgram: 'Andalucía Directo',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_208_canal_extremadura',
+    number: 208,
+    name: 'Canal Extremadura (España)',
+    category: 'Entretenimiento',
+    streamUrl:
+      'https://d2ymuyhevki1a1.cloudfront.net/wct-ddd2992e-86fc-4611-a491-7f392259e9ba/continuous/9be76611-d2cd-474d-bf19-ef702ba31b02/index.m3u8',
+    quality: 'FHD',
+    artworkUrl: '',
+    currentProgram: 'Magazines, Cultura y Entretenimiento Español',
+    nextProgram: 'Ahora Extremadura',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_209_trece_tv_es',
+    number: 209,
+    name: 'Trece TV (España)',
+    category: 'Entretenimiento',
+    streamUrl: 'https://play.cdn.enetres.net/091DB7AFBD77442B9BA2F141DCC182F5021/021/playlist.m3u8',
+    quality: 'FHD',
+    artworkUrl: '',
+    currentProgram: 'TDT España — Cine Clásico, Debate y Actualidad',
+    nextProgram: 'El Cascabel en Directo',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_210_promar_tv_ve',
+    number: 210,
+    name: 'Promar TV (Venezuela)',
+    category: 'Nacionales',
+    streamUrl: 'https://vcp.myplaytv.com/promar/promar/playlist.m3u8',
+    quality: 'HD',
+    artworkUrl: '',
+    currentProgram: 'Programación Regional Venezolana en Vivo',
+    nextProgram: 'Noticiero Promar',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_211_vepaco_tv_ve',
+    number: 211,
+    name: 'Vepaco TV (Venezuela)',
+    category: 'Nacionales',
+    streamUrl: 'https://cloud.fastchannel.es/manifiest/hls/prog9/vepacotv.m3u8',
+    quality: 'SD',
+    artworkUrl: '',
+    currentProgram: 'Televisión Nacional Venezolana — Variedades',
+    nextProgram: 'Entretenimiento y Opinión',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_505_bom_cine_es',
+    number: 505,
+    name: 'BOM Cine (España)',
+    category: 'Cine',
+    streamUrl: 'https://squirrel.cdn.plenitas.pro/bomcine/hls/master.m3u8',
+    quality: 'HD',
+    artworkUrl: ARTWORK_ASSETS.cinema,
+    currentProgram: 'Películas 24 Horas en Español — TDT España',
+    nextProgram: 'Cine de Estreno y Acción',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_506_squirrel_cine_es',
+    number: 506,
+    name: 'Squirrel Cine y Series (España)',
+    category: 'Cine',
+    streamUrl: 'https://squirrel.cdn.plenitas.pro/squirrel-es/hls/master.m3u8',
+    quality: 'HD',
+    artworkUrl: ARTWORK_ASSETS.cinema,
+    currentProgram: 'Cine y Series en Español — TDT España',
+    nextProgram: 'Sesión Continua de Películas',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_507_cine_friki_es',
+    number: 507,
+    name: 'Cine Friki (España)',
+    category: 'Cine',
+    streamUrl:
+      'https://d2mr4fu91mjx9m.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rb0tx75ojbc5u/CineFriki_ES.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.heroBackdrop,
+    currentProgram: 'Cine de Ciencia Ficción, Fantasía y Acción',
+    nextProgram: 'Maratón de Cine en Español',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_508_cine_western_es',
+    number: 508,
+    name: 'Cine Western (España)',
+    category: 'Cine',
+    streamUrl:
+      'https://d2nq34q0i1r3la.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-awohw8g217ho8/CineWestern_ES.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.cinema,
+    currentProgram: 'Grandes Clásicos del Oeste Doblados al Español',
+    nextProgram: 'Duelo al Atardecer',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'ch_801_historia_es',
+    number: 801,
+    name: 'Historia España FHD',
+    category: 'Documentales',
+    streamUrl: 'https://d1k3vzh2ivy22k.cloudfront.net/Historia.m3u8',
+    quality: 'FHD',
+    artworkUrl: ARTWORK_ASSETS.nature,
+    currentProgram: 'Documentales Históricos y Ciencia en Español',
+    nextProgram: 'Grandes Civilizaciones',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+];
+
+/**
+ * Default VOD movie catalog starts empty so the ISP can publish its own licensed movies from Panel ISP.
+ */
+export const DEFAULT_MOVIES: Movie[] = [];
+
+export const SAMPLE_FREE_M3U_PLAYLIST = `#EXTM3U
+#EXTINF:-1 group-title="Noticias",DW Español FHD
+https://dwamdstream104.akamaized.net/hls/live/2015530/dwstream104/master.m3u8
+#EXTINF:-1 group-title="Noticias",France 24 Español FHD
+https://live.france24.com/hls/live/2037220-b/F24_ES_HI_HLS/master_5000.m3u8
+#EXTINF:-1 group-title="Deportes",beIN SPORTS XTRA Español FHD
+https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8
+#EXTINF:-1 group-title="Novelas",Todo Novelas FHD
+https://dtsszjrztq9ti.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-yshah5p4v45g1/ToDoNovelas_ES.m3u8
+#EXTINF:-1 group-title="Latinos",Venevisión Internacional HD
+https://vod2live.univtec.com/manifest/4c41c0d8-e2e4-43cc-bd43-79afe715e1b3.m3u8
+#EXTINF:-1 group-title="Cine",Runtime Español HD
+https://run-rt-uh-roku.otteravision.com/run/rt_uh/rt_uh.m3u8`;
+
+export interface ParsedM3UChannel {
+  number: number;
+  name: string;
+  category: ChannelCategory;
+  streamUrl: string;
+  artworkUrl: string;
+  quality: VideoQuality;
+  minPlan: PlanTier;
+}
+
+const CATEGORY_MAP: Record<string, ChannelCategory> = {
+  noticias: 'Noticias',
+  news: 'Noticias',
+  latinos: 'Latinos',
+  latino: 'Latinos',
+  deportes: 'Deportes',
+  sports: 'Deportes',
+  sport: 'Deportes',
+  novelas: 'Novelas',
+  telenovelas: 'Novelas',
+  series: 'Novelas',
+  drama: 'Novelas',
+  cine: 'Cine',
+  movies: 'Cine',
+  peliculas: 'Cine',
+  documentales: 'Documentales',
+  documentary: 'Documentales',
+  infantil: 'Infantil',
+  kids: 'Infantil',
+  musica: 'Musica',
+  music: 'Musica',
+  nacionales: 'Nacionales',
+  venezuela: 'Nacionales',
+  entretenimiento: 'Entretenimiento',
+  entertainment: 'Entretenimiento',
+};
+
+export interface ParsedM3UResult {
+  channels: ParsedM3UChannel[];
+  skippedHttp: number;
+  skippedGeo: number;
+  skippedDuplicate: number;
+  skippedTooLong: number;
+}
+
+/**
+ * Parses standard IPTV #EXTM3U playlists into structured channel drafts,
+ * automatically filtering out insecure http:// mixed-content URLs,
+ * geo-blocked entries, duplicates, and malformed oversized ad-macro URLs.
+ */
+export function parseM3UPlaylistDetailed(
+  rawText: string,
+  startingNumber = 810,
+  includeAll = false
+): ParsedM3UResult {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const results: ParsedM3UChannel[] = [];
+  const seenNames = new Set<string>();
+  let skippedHttp = 0;
+  let skippedGeo = 0;
+  let skippedDuplicate = 0;
+  let skippedTooLong = 0;
+
+  let pendingMeta: {
+    name: string;
+    category: ChannelCategory;
+    artworkUrl: string;
+    quality: VideoQuality;
+    isGeoBlocked: boolean;
+  } | null = null;
+
+  for (const line of lines) {
+    if (line.startsWith('#EXTINF:')) {
+      const commaIdx = line.lastIndexOf(',');
+      const rawName = (commaIdx >= 0 ? line.slice(commaIdx + 1) : 'Canal IPTV').trim();
+      const groupMatch = line.match(/group-title="([^"]+)"/i);
+      const logoMatch = line.match(/tvg-logo="([^"]+)"/i);
+      const rawGroup = (groupMatch?.[1] || '').toLowerCase();
+
+      let category: ChannelCategory = 'Latinos';
+      for (const [key, mapped] of Object.entries(CATEGORY_MAP)) {
+        if (rawGroup.includes(key)) {
+          category = mapped;
+          break;
+        }
+      }
+
+      const upperName = rawName.toUpperCase();
+      const quality: VideoQuality = upperName.includes('4K')
+        ? '4K'
+        : upperName.includes('FHD') || upperName.includes('1080')
+          ? 'FHD'
+          : upperName.includes('HD')
+            ? 'HD'
+            : 'HD';
+
+      const logoUrl = logoMatch?.[1]?.trim() || '';
+      const safeArtwork = /^https:\/\/.+/.test(logoUrl) ? logoUrl.slice(0, 512) : '';
+
+      pendingMeta = {
+        name: rawName.replace(/\s*\[Not 24\/7\]/gi, '').trim().slice(0, 64) || `Canal ${startingNumber + results.length}`,
+        category,
+        artworkUrl: safeArtwork,
+        quality,
+        isGeoBlocked: /\[geo-blocked\]/i.test(rawName),
+      };
+    } else if (!line.startsWith('#') && /^https?:\/\/.+/.test(line)) {
+      const meta = pendingMeta ?? {
+        name: `Canal ${startingNumber + results.length}`,
+        category: 'Latinos' as ChannelCategory,
+        artworkUrl: '',
+        quality: 'HD' as VideoQuality,
+        isGeoBlocked: false,
+      };
+      pendingMeta = null;
+
+      if (!includeAll && line.startsWith('http://')) {
+        skippedHttp += 1;
+        continue;
+      }
+      if (!includeAll && meta.isGeoBlocked) {
+        skippedGeo += 1;
+        continue;
+      }
+      if (line.length > 512) {
+        skippedTooLong += 1;
+        continue;
+      }
+      const normKey = meta.name.toLowerCase();
+      if (!includeAll && seenNames.has(normKey)) {
+        skippedDuplicate += 1;
+        continue;
+      }
+      seenNames.add(normKey);
+
+      results.push({
+        number: startingNumber + results.length,
+        name: meta.name,
+        category: meta.category,
+        streamUrl: line,
+        artworkUrl: meta.artworkUrl,
+        quality: meta.quality,
+        minPlan: 'Basico',
+      });
+      if (results.length >= 100) break;
+    }
+  }
+
+  return {
+    channels: results,
+    skippedHttp,
+    skippedGeo,
+    skippedDuplicate,
+    skippedTooLong,
+  };
+}
+
+export function parseM3UPlaylist(rawText: string, startingNumber = 810): ParsedM3UChannel[] {
+  return parseM3UPlaylistDetailed(rawText, startingNumber).channels;
+}

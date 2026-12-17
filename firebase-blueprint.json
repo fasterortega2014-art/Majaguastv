@@ -1,0 +1,362 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "ISP Administrator",
+      "description": "Authorized Majaguas.net16 C.A administrator with access to subscriber and channel management.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["superadmin", "operator"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "displayName", "role", "createdAt"]
+    },
+    "Channel": {
+      "title": "IPTV Channel",
+      "description": "Live television channel broadcast stream and EPG metadata managed by Majaguas.net16 C.A.",
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "number",
+          "description": "Channel number on the Smart TV remote (1-9999)"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Noticias",
+            "Latinos",
+            "Deportes",
+            "Novelas",
+            "Cine",
+            "Nacionales",
+            "Documentales",
+            "Infantil",
+            "Musica",
+            "Entretenimiento"
+          ]
+        },
+        "streamUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 512,
+          "pattern": "^https?://.+"
+        },
+        "quality": {
+          "type": "string",
+          "enum": ["SD", "HD", "FHD", "4K"]
+        },
+        "artworkUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "currentProgram": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96
+        },
+        "nextProgram": {
+          "type": "string",
+          "maxLength": 96
+        },
+        "programSchedule": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "minPlan": {
+          "type": "string",
+          "enum": ["Basico", "Familiar", "Fibra Plus"]
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "number",
+        "name",
+        "category",
+        "streamUrl",
+        "quality",
+        "artworkUrl",
+        "currentProgram",
+        "nextProgram",
+        "programSchedule",
+        "minPlan",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Subscriber": {
+      "title": "ISP TV Subscriber",
+      "description": "Private ISP subscriber account record with Smart TV plan tier, contract code, and service status.",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9._-]+$"
+        },
+        "authEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "authUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "contractCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["Basico", "Familiar", "Fibra Plus"]
+        },
+        "maxScreens": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "active", "suspended", "expired"]
+        },
+        "expiresAt": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "authProvisioned": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "username",
+        "authEmail",
+        "authUid",
+        "fullName",
+        "contractCode",
+        "plan",
+        "maxScreens",
+        "status",
+        "expiresAt",
+        "authProvisioned",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FavoriteChannel": {
+      "title": "Favorite Channel",
+      "description": "User-pinned favorite Smart TV channel stored under the user's private subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "channelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "channelName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "channelId", "channelName", "createdAt"]
+    },
+    "WatchHistoryEntry": {
+      "title": "Watch History Entry",
+      "description": "Recently watched Smart TV channel record scoped strictly to the authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "channelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "channelName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "channelNumber": {
+          "type": "number"
+        },
+        "watchedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "channelId", "channelName", "channelNumber", "watchedAt"]
+    },
+    "Movie": {
+      "title": "VOD Movie",
+      "description": "On-demand streaming movie linked by Majaguas.net16 C.A for Smart TV subscribers.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "genre": {
+          "type": "string",
+          "enum": [
+            "Accion",
+            "Suspenso",
+            "Terror",
+            "Ciencia Ficcion",
+            "Drama",
+            "Comedia",
+            "Animacion",
+            "Documental",
+            "Familia"
+          ]
+        },
+        "year": {
+          "type": "number"
+        },
+        "durationMin": {
+          "type": "number"
+        },
+        "synopsis": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 360
+        },
+        "streamUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 512,
+          "pattern": "^https?://.+"
+        },
+        "posterUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "quality": {
+          "type": "string",
+          "enum": ["SD", "HD", "FHD", "4K"]
+        },
+        "minPlan": {
+          "type": "string",
+          "enum": ["Basico", "Familiar", "Fibra Plus"]
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "genre",
+        "year",
+        "durationMin",
+        "synopsis",
+        "streamUrl",
+        "posterUrl",
+        "quality",
+        "minPlan",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "ISP administrators authorized to manage channels, movies, and subscribers."
+    },
+    "/channels/{channelId}": {
+      "schema": { "$ref": "#/entities/Channel" },
+      "description": "Live IPTV channels offered to Majaguas.net16 C.A Smart TV subscribers."
+    },
+    "/movies/{movieId}": {
+      "schema": { "$ref": "#/entities/Movie" },
+      "description": "On-demand streaming movies (VOD) managed by Majaguas.net16 C.A."
+    },
+    "/subscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/Subscriber" },
+      "description": "Private ISP subscriber records (PII-isolated to admin and the linked subscriber UID)."
+    },
+    "/users/{userId}/favorites/{channelId}": {
+      "schema": { "$ref": "#/entities/FavoriteChannel" },
+      "description": "Private list of favorite TV channels for a specific authenticated viewer."
+    },
+    "/users/{userId}/watchHistory/{channelId}": {
+      "schema": { "$ref": "#/entities/WatchHistoryEntry" },
+      "description": "Private recently watched TV channels for a specific authenticated viewer."
+    }
+  }
+}

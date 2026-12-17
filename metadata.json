@@ -1,0 +1,6 @@
+{
+  "name": "MAJAGUAS.NET16 TV",
+  "description": "Aplicación de televisión en vivo IPTV para Smart TV y panel administrativo de clientes del ISP Majaguas.net16 C.A.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

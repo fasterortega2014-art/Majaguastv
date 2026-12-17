@@ -1,0 +1,378 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'majaguas55@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // ---------------------------------------------------------
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'createdAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && data.role in ['superadmin', 'operator']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChannel(data) {
+      return data.keys().hasAll([
+          'number', 'name', 'category', 'streamUrl', 'quality', 'artworkUrl',
+          'currentProgram', 'nextProgram', 'programSchedule', 'minPlan',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'number', 'name', 'category', 'streamUrl', 'quality', 'artworkUrl',
+          'currentProgram', 'nextProgram', 'programSchedule', 'minPlan',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.number is number && data.number >= 1 && data.number <= 9999
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 64
+        && data.category in [
+          'Noticias', 'Latinos', 'Deportes', 'Novelas', 'Cine',
+          'Nacionales', 'Documentales', 'Infantil', 'Musica', 'Entretenimiento'
+        ]
+        && data.streamUrl is string && data.streamUrl.size() >= 8 && data.streamUrl.size() <= 512
+        && data.streamUrl.matches('^https?://.+')
+        && data.quality in ['SD', 'HD', 'FHD', '4K']
+        && data.artworkUrl is string && data.artworkUrl.size() <= 512
+        && (data.artworkUrl == '' || data.artworkUrl.matches('^(/|https?://).+'))
+        && data.currentProgram is string && data.currentProgram.size() >= 1 && data.currentProgram.size() <= 96
+        && data.nextProgram is string && data.nextProgram.size() <= 96
+        && data.programSchedule is string && data.programSchedule.size() <= 32
+        && data.minPlan in ['Basico', 'Familiar', 'Fibra Plus']
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriber(data) {
+      return data.keys().hasAll([
+          'username', 'authEmail', 'authUid', 'fullName', 'contractCode',
+          'plan', 'maxScreens', 'status', 'expiresAt', 'authProvisioned',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'username', 'authEmail', 'authUid', 'fullName', 'contractCode',
+          'plan', 'maxScreens', 'status', 'expiresAt', 'authProvisioned',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 40
+        && data.username.matches('^[a-zA-Z0-9._\\-]+$')
+        && data.authEmail is string && data.authEmail.size() >= 5 && data.authEmail.size() <= 160
+        && data.authUid is string && data.authUid.size() <= 128
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80
+        && data.contractCode is string && data.contractCode.size() >= 3 && data.contractCode.size() <= 32
+        && data.contractCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.plan in ['Basico', 'Familiar', 'Fibra Plus']
+        && data.maxScreens is number && data.maxScreens >= 1 && data.maxScreens <= 5
+        && data.status in ['pending', 'active', 'suspended', 'expired']
+        && data.expiresAt is string && data.expiresAt.size() == 10
+        && data.expiresAt.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.authProvisioned is bool
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFavorite(data, userId, channelId) {
+      return data.keys().hasAll(['userId', 'channelId', 'channelName', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'channelId', 'channelName', 'createdAt'])
+        && data.userId is string && data.userId == userId
+        && data.channelId is string && data.channelId == channelId && isValidId(data.channelId)
+        && data.channelName is string && data.channelName.size() >= 1 && data.channelName.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWatchHistory(data, userId, channelId) {
+      return data.keys().hasAll(['userId', 'channelId', 'channelName', 'channelNumber', 'watchedAt'])
+        && data.keys().hasOnly(['userId', 'channelId', 'channelName', 'channelNumber', 'watchedAt'])
+        && data.userId is string && data.userId == userId
+        && data.channelId is string && data.channelId == channelId && isValidId(data.channelId)
+        && data.channelName is string && data.channelName.size() >= 1 && data.channelName.size() <= 64
+        && data.channelNumber is number && data.channelNumber >= 1 && data.channelNumber <= 9999
+        && data.watchedAt is timestamp;
+    }
+
+    function isValidMovie(data) {
+      return data.keys().hasAll([
+          'title', 'genre', 'year', 'durationMin', 'synopsis',
+          'streamUrl', 'posterUrl', 'quality', 'minPlan',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'genre', 'year', 'durationMin', 'synopsis',
+          'streamUrl', 'posterUrl', 'quality', 'minPlan',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.genre in [
+          'Accion', 'Suspenso', 'Terror', 'Ciencia Ficcion',
+          'Drama', 'Comedia', 'Animacion', 'Documental', 'Familia'
+        ]
+        && data.year is number && data.year >= 1900 && data.year <= 2100
+        && data.durationMin is number && data.durationMin >= 1 && data.durationMin <= 600
+        && data.synopsis is string && data.synopsis.size() >= 1 && data.synopsis.size() <= 360
+        && data.streamUrl is string && data.streamUrl.size() >= 8 && data.streamUrl.size() <= 512
+        && data.streamUrl.matches('^https?://.+')
+        && data.posterUrl is string && data.posterUrl.size() <= 512
+        && (data.posterUrl == '' || data.posterUrl.matches('^(/|https?://).+'))
+        && data.quality in ['SD', 'HD', 'FHD', '4K']
+        && data.minPlan in ['Basico', 'Familiar', 'Fibra Plus']
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /admins/{adminId}
+    // ---------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isBootstrappedAdmin()
+        && isValidId(adminId)
+        && isValidAdmin(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isBootstrappedAdmin()
+        && isValidId(adminId)
+        && isValidAdmin(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role']);
+      allow delete: if isBootstrappedAdmin() && isValidId(adminId);
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /channels/{channelId}
+    // ---------------------------------------------------------
+    match /channels/{channelId} {
+      allow get: if isSignedIn()
+        && isValidId(channelId)
+        && (existing().isActive == true || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().isActive == true || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(channelId)
+        && isValidChannel(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(channelId)
+        && isValidChannel(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'number', 'name', 'category', 'streamUrl', 'quality', 'artworkUrl',
+          'currentProgram', 'nextProgram', 'programSchedule', 'minPlan',
+          'isActive', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(channelId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /movies/{movieId} (VOD Streaming Catalog)
+    // ---------------------------------------------------------
+    match /movies/{movieId} {
+      allow get: if isSignedIn()
+        && isValidId(movieId)
+        && (existing().isActive == true || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().isActive == true || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(movieId)
+        && isValidMovie(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(movieId)
+        && isValidMovie(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'genre', 'year', 'durationMin', 'synopsis',
+          'streamUrl', 'posterUrl', 'quality', 'minPlan',
+          'isActive', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(movieId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /subscribers/{subscriberId} (PII Isolated)
+    // ---------------------------------------------------------
+    match /subscribers/{subscriberId} {
+      allow get: if isSignedIn()
+        && isValidId(subscriberId)
+        && (subscriberId == request.auth.uid || existing().authUid == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().authUid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isValidId(subscriberId)
+        && isValidSubscriber(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isVerifiedUser() && isAdmin())
+          || (
+            subscriberId == request.auth.uid
+            && incoming().authUid == request.auth.uid
+            && incoming().status == 'pending'
+            && incoming().plan == 'Basico'
+            && incoming().maxScreens == 1
+            && incoming().authProvisioned == true
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(subscriberId)
+        && isValidSubscriber(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'username', 'authEmail', 'authUid', 'fullName', 'contractCode',
+          'plan', 'maxScreens', 'status', 'expiresAt', 'authProvisioned',
+          'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(subscriberId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Subcollections: /users/{userId}/favorites & watchHistory
+    // ---------------------------------------------------------
+    match /users/{userId}/favorites/{channelId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && isValidId(channelId)
+        && (isOwner(userId) || isAdmin());
+
+      allow list: if isSignedIn()
+        && isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(channelId)
+        && isOwner(userId)
+        && isValidFavorite(incoming(), userId, channelId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(channelId)
+        && isValidFavorite(incoming(), userId, channelId)
+        && (
+          (
+            isOwner(userId)
+            && incoming().userId == existing().userId
+            && incoming().channelId == existing().channelId
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['channelName'])
+          ) || isAdmin()
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(channelId)
+        && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/watchHistory/{channelId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && isValidId(channelId)
+        && (isOwner(userId) || isAdmin());
+
+      allow list: if isSignedIn()
+        && isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(channelId)
+        && isOwner(userId)
+        && isValidWatchHistory(incoming(), userId, channelId)
+        && incoming().userId == request.auth.uid
+        && incoming().watchedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(channelId)
+        && isValidWatchHistory(incoming(), userId, channelId)
+        && (
+          (
+            isOwner(userId)
+            && incoming().userId == existing().userId
+            && incoming().channelId == existing().channelId
+            && incoming().watchedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['channelName', 'channelNumber', 'watchedAt'])
+          ) || isAdmin()
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(channelId)
+        && (isOwner(userId) || isAdmin());
+    }
+  }
+}

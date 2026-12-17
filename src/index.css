@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-brand: #6bbf1a;
+  --color-brand-bright: #85e62e;
+  --color-brand-deep: #4e9110;
+  --color-llano-gold: #f59e0b;
+  --color-llano-amber: #fbbf24;
+  --color-canvas: #07110e;
+  --color-surface: #0e1c17;
+  --color-surface-elevated: #152720;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #07110e;
+    color: #f4f7f5;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+/* Smart TV 10-foot high-visibility focus ring (Savanna Emerald + Golden Glow) */
+.tv-focus:focus-visible {
+  outline: 2px solid #85e62e;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(133, 230, 46, 0.28);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle dark scrollbars for TV channel rails */
+.tv-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.tv-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tv-scroll::-webkit-scrollbar-thumb {
+  background: rgba(251, 191, 36, 0.22);
+  border-radius: 9999px;
+}
+.tv-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(133, 230, 46, 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

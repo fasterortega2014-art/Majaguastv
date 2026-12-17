@@ -1,0 +1,2069 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Users,
+  Tv,
+  Plus,
+  Search,
+  Trash2,
+  Edit3,
+  Upload,
+  CheckCircle2,
+  AlertCircle,
+  PauseCircle,
+  PlayCircle,
+  ExternalLink,
+  X,
+  Database,
+  Settings,
+  Film,
+  RefreshCw,
+} from 'lucide-react';
+import {
+  CHANNEL_CATEGORIES,
+  MOVIE_GENRES,
+  PLAN_TIERS,
+  VIDEO_QUALITIES,
+  type Channel,
+  type ChannelCategory,
+  type Movie,
+  type MovieGenre,
+  type PlanTier,
+  type Subscriber,
+  type SubscriberStatus,
+  type VideoQuality,
+} from '../types/tv';
+import {
+  listSubscribersAdmin,
+  createSubscriberRecord,
+  updateSubscriberRecord,
+  removeSubscriberRecord,
+  createChannel,
+  updateChannel,
+  removeChannel,
+  createMovie,
+  updateMovie,
+  removeMovie,
+} from '../lib/tvService';
+import {
+  provisionSubscriberAuthAccount,
+  FIREBASE_PROJECT_ID,
+  CLIENT_AUTH_DOMAIN,
+  usernameToAuthEmail,
+} from '../lib/firebase';
+import {
+  DEFAULT_CHANNELS,
+  SAMPLE_FREE_M3U_PLAYLIST,
+  ARTWORK_ASSETS,
+  parseM3UPlaylistDetailed,
+  type ParsedM3UChannel,
+  type ParsedM3UResult,
+} from '../lib/defaultChannels';
+
+interface AdminPanelProps {
+  channels: Channel[];
+  usingFirestoreChannels: boolean;
+  movies: Movie[];
+  usingFirestoreMovies: boolean;
+}
+
+type AdminTab = 'subscribers' | 'channels' | 'movies' | 'setup';
+
+const ARTWORK_PRESETS = [
+  { label: 'Horizonte del Llano (Predeterminado)', value: '' },
+  { label: 'Atardecer Llanero', value: ARTWORK_ASSETS.llanosBackdrop },
+  { label: 'Estero y Palmas del Llano', value: ARTWORK_ASSETS.llanosHorizon },
+  { label: 'Estadio Deportes', value: ARTWORK_ASSETS.sports },
+  { label: 'Cine Nocturno', value: ARTWORK_ASSETS.cinema },
+  { label: 'Estudio Noticias', value: ARTWORK_ASSETS.news },
+  { label: 'Naturaleza 4K', value: ARTWORK_ASSETS.nature },
+  { label: 'Infantil / Familia', value: ARTWORK_ASSETS.kids },
+];
+
+export const AdminPanel: React.FC<AdminPanelProps> = ({
+  channels,
+  usingFirestoreChannels,
+  movies,
+  usingFirestoreMovies,
+}) => {
+  const [activeTab, setActiveTab] = useState<AdminTab>('subscribers');
+  const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
+  const [loadingSubs, setLoadingSubs] = useState(true);
+  const [subSearch, setSubSearch] = useState('');
+  const [subStatusFilter, setSubStatusFilter] = useState<'all' | SubscriberStatus>('all');
+  const [channelSearch, setChannelSearch] = useState('');
+  const [movieSearch, setMovieSearch] = useState('');
+
+  const [banner, setBanner] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(
+    null
+  );
+
+  // Subscriber Modal State
+  const [subModalOpen, setSubModalOpen] = useState(false);
+  const [editingSub, setEditingSub] = useState<Subscriber | null>(null);
+  const [subFullName, setSubFullName] = useState('');
+  const [subUsername, setSubUsername] = useState('');
+  const [subPassword, setSubPassword] = useState('');
+  const [subContract, setSubContract] = useState('');
+  const [subPlan, setSubPlan] = useState<PlanTier>('Familiar');
+  const [subScreens, setSubScreens] = useState(2);
+  const [subStatus, setSubStatus] = useState<SubscriberStatus>('active');
+  const [subExpires, setSubExpires] = useState(
+    new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10)
+  );
+  const [savingSub, setSavingSub] = useState(false);
+
+  // Channel Modal State
+  const [chModalOpen, setChModalOpen] = useState(false);
+  const [editingCh, setEditingCh] = useState<Channel | null>(null);
+  const [chNumber, setChNumber] = useState(111);
+  const [chName, setChName] = useState('');
+  const [chCategory, setChCategory] = useState<ChannelCategory>('Deportes');
+  const [chStreamUrl, setChStreamUrl] = useState('');
+  const [chQuality, setChQuality] = useState<VideoQuality>('HD');
+  const [chArtwork, setChArtwork] = useState('');
+  const [chCurrentProg, setChCurrentProg] = useState('Transmisión en Vivo');
+  const [chNextProg, setChNextProg] = useState('Programación Continua');
+  const [chSchedule, setChSchedule] = useState('20:00 - 22:00');
+  const [chMinPlan, setChMinPlan] = useState<PlanTier>('Basico');
+  const [chIsActive, setChIsActive] = useState(true);
+  const [savingCh, setSavingCh] = useState(false);
+
+  // Movie Modal State
+  const [movModalOpen, setMovModalOpen] = useState(false);
+  const [editingMov, setEditingMov] = useState<Movie | null>(null);
+  const [movTitle, setMovTitle] = useState('');
+  const [movGenre, setMovGenre] = useState<MovieGenre>('Accion');
+  const [movYear, setMovYear] = useState(2025);
+  const [movDuration, setMovDuration] = useState(95);
+  const [movSynopsis, setMovSynopsis] = useState('');
+  const [movStreamUrl, setMovStreamUrl] = useState('');
+  const [movPosterUrl, setMovPosterUrl] = useState('');
+  const [movQuality, setMovQuality] = useState<VideoQuality>('FHD');
+  const [movMinPlan, setMovMinPlan] = useState<PlanTier>('Basico');
+  const [movIsActive, setMovIsActive] = useState(true);
+  const [savingMov, setSavingMov] = useState(false);
+  const [clearingMovies, setClearingMovies] = useState(false);
+  const [confirmClearMovies, setConfirmClearMovies] = useState(false);
+
+  // M3U Import State
+  const [m3uOpen, setM3uOpen] = useState(false);
+  const [m3uText, setM3uText] = useState('');
+  const [m3uIncludeAll, setM3uIncludeAll] = useState(false);
+  const [m3uPreview, setM3uPreview] = useState<ParsedM3UChannel[]>([]);
+  const [m3uStats, setM3uStats] = useState<Omit<ParsedM3UResult, 'channels'> | null>(null);
+  const [importingM3u, setImportingM3u] = useState(false);
+  const [seedingChannels, setSeedingChannels] = useState(false);
+  const [cleaningChannels, setCleaningChannels] = useState(false);
+  const [confirmResetSpanish, setConfirmResetSpanish] = useState(false);
+
+  const loadSubscribers = async () => {
+    setLoadingSubs(true);
+    try {
+      const list = await listSubscribersAdmin();
+      setSubscribers(list);
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo cargar la lista de clientes.',
+      });
+    } finally {
+      setLoadingSubs(false);
+    }
+  };
+
+  useEffect(() => {
+    loadSubscribers();
+  }, []);
+
+  const openNewSubscriber = () => {
+    setEditingSub(null);
+    setSubFullName('');
+    setSubUsername('');
+    setSubPassword('');
+    const nextCode = `MJ-${new Date().getFullYear()}-${String(subscribers.length + 1).padStart(4, '0')}`;
+    setSubContract(nextCode);
+    setSubPlan('Familiar');
+    setSubScreens(2);
+    setSubStatus('active');
+    setSubExpires(new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10));
+    setSubModalOpen(true);
+  };
+
+  const openEditSubscriber = (sub: Subscriber) => {
+    setEditingSub(sub);
+    setSubFullName(sub.fullName);
+    setSubUsername(sub.username);
+    setSubPassword('');
+    setSubContract(sub.contractCode);
+    setSubPlan(sub.plan);
+    setSubScreens(sub.maxScreens);
+    setSubStatus(sub.status);
+    setSubExpires(sub.expiresAt);
+    setSubModalOpen(true);
+  };
+
+  const handleSaveSubscriber = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBanner(null);
+    setSavingSub(true);
+    try {
+      if (editingSub) {
+        await updateSubscriberRecord(editingSub.id, {
+          fullName: subFullName,
+          username: subUsername,
+          contractCode: subContract,
+          plan: subPlan,
+          maxScreens: subScreens,
+          status: subStatus,
+          expiresAt: subExpires,
+        });
+        setBanner({ type: 'success', text: `Cliente ${subFullName} actualizado correctamente.` });
+      } else {
+        if (subPassword.length < 6) {
+          throw new Error('La contraseña inicial del cliente debe tener al menos 6 caracteres.');
+        }
+        const authEmail = usernameToAuthEmail(subUsername);
+        const provision = await provisionSubscriberAuthAccount(authEmail, subPassword);
+
+        await createSubscriberRecord({
+          username: subUsername,
+          fullName: subFullName,
+          contractCode: subContract,
+          plan: subPlan,
+          maxScreens: subScreens,
+          status: subStatus,
+          expiresAt: subExpires,
+          authUid: provision.uid,
+          authProvisioned: provision.ok,
+        });
+
+        if (provision.ok) {
+          setBanner({
+            type: 'success',
+            text: `Cliente ${subFullName} creado y listo para iniciar sesión en Smart TV con el usuario "${subUsername}".`,
+          });
+        } else if (provision.reason === 'auth/operation-not-allowed') {
+          setBanner({
+            type: 'warning',
+            text: `Ficha guardada para "${subUsername}", pero falta activar Correo/Contraseña en Firebase Console (pestaña Configuración) para habilitar su acceso directo.`,
+          });
+        } else {
+          setBanner({
+            type: 'warning',
+            text: `Ficha guardada en base de datos para "${subUsername}" (Firebase Auth devolvió: ${provision.reason}).`,
+          });
+        }
+      }
+      setSubModalOpen(false);
+      await loadSubscribers();
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Error al guardar el cliente.',
+      });
+    } finally {
+      setSavingSub(false);
+    }
+  };
+
+  const handleApproveSubscriber = async (sub: Subscriber) => {
+    const freshExpiry = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+    try {
+      await updateSubscriberRecord(sub.id, {
+        status: 'active',
+        plan: sub.plan || 'Basico',
+        expiresAt: freshExpiry,
+      });
+      setSubscribers((prev) =>
+        prev.map((item) =>
+          item.id === sub.id ? { ...item, status: 'active', expiresAt: freshExpiry } : item
+        )
+      );
+      setBanner({
+        type: 'success',
+        text: `Acceso aprobado para ${sub.fullName}. Su Smart TV se desbloqueará automáticamente.`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo aprobar la solicitud.',
+      });
+    }
+  };
+
+  const handleToggleSubStatus = async (sub: Subscriber) => {
+    if (sub.status === 'pending') {
+      await handleApproveSubscriber(sub);
+      return;
+    }
+    const nextStatus: SubscriberStatus = sub.status === 'active' ? 'suspended' : 'active';
+    try {
+      await updateSubscriberRecord(sub.id, { status: nextStatus });
+      setSubscribers((prev) =>
+        prev.map((item) => (item.id === sub.id ? { ...item, status: nextStatus } : item))
+      );
+      setBanner({
+        type: 'success',
+        text:
+          nextStatus === 'active'
+            ? `Servicio reactivado para ${sub.fullName}.`
+            : `Servicio suspendido para ${sub.fullName}.`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo actualizar el estado.',
+      });
+    }
+  };
+
+  const handleDeleteSubscriber = async (sub: Subscriber) => {
+    try {
+      await removeSubscriberRecord(sub.id);
+      setSubscribers((prev) => prev.filter((item) => item.id !== sub.id));
+      setBanner({ type: 'success', text: `Cliente ${sub.fullName} eliminado.` });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo eliminar el cliente.',
+      });
+    }
+  };
+
+  // Channel CRUD
+  const openNewChannel = () => {
+    setEditingCh(null);
+    const maxNum = channels.reduce((acc, c) => Math.max(acc, c.number), 100);
+    setChNumber(maxNum + 1);
+    setChName('');
+    setChCategory('Entretenimiento');
+    setChStreamUrl('');
+    setChQuality('HD');
+    setChArtwork('');
+    setChCurrentProg('Transmisión en Vivo');
+    setChNextProg('Programación Continua');
+    setChSchedule('20:00 - 22:00');
+    setChMinPlan('Basico');
+    setChIsActive(true);
+    setChModalOpen(true);
+  };
+
+  const openEditChannel = (ch: Channel) => {
+    setEditingCh(ch);
+    setChNumber(ch.number);
+    setChName(ch.name);
+    setChCategory(ch.category);
+    setChStreamUrl(ch.streamUrl);
+    setChQuality(ch.quality);
+    setChArtwork(ch.artworkUrl);
+    setChCurrentProg(ch.currentProgram);
+    setChNextProg(ch.nextProgram);
+    setChSchedule(ch.programSchedule);
+    setChMinPlan(ch.minPlan);
+    setChIsActive(ch.isActive);
+    setChModalOpen(true);
+  };
+
+  const handleSaveChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBanner(null);
+    setSavingCh(true);
+    try {
+      const payload = {
+        number: chNumber,
+        name: chName,
+        category: chCategory,
+        streamUrl: chStreamUrl,
+        quality: chQuality,
+        artworkUrl: chArtwork,
+        currentProgram: chCurrentProg,
+        nextProgram: chNextProg,
+        programSchedule: chSchedule,
+        minPlan: chMinPlan,
+        isActive: chIsActive,
+      };
+      if (editingCh && usingFirestoreChannels) {
+        await updateChannel(editingCh.id, payload);
+        setBanner({ type: 'success', text: `Canal ${chName} actualizado.` });
+      } else {
+        await createChannel(payload);
+        setBanner({ type: 'success', text: `Canal ${chName} publicado en la grilla IPTV.` });
+      }
+      setChModalOpen(false);
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Error al guardar el canal.',
+      });
+    } finally {
+      setSavingCh(false);
+    }
+  };
+
+  const handleDeleteChannel = async (ch: Channel) => {
+    try {
+      await removeChannel(ch.id);
+      setBanner({ type: 'success', text: `Canal ${ch.name} eliminado de Firestore.` });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo eliminar el canal.',
+      });
+    }
+  };
+
+  const handleSeedInitialCatalog = async () => {
+    setSeedingChannels(true);
+    setBanner(null);
+    try {
+      const existingIds = new Set(usingFirestoreChannels ? channels.map((c) => c.id) : []);
+      for (const ch of DEFAULT_CHANNELS) {
+        const payload = {
+          number: ch.number,
+          name: ch.name,
+          category: ch.category,
+          streamUrl: ch.streamUrl,
+          quality: ch.quality,
+          artworkUrl: ch.artworkUrl,
+          currentProgram: ch.currentProgram,
+          nextProgram: ch.nextProgram,
+          programSchedule: ch.programSchedule,
+          minPlan: ch.minPlan,
+          isActive: true,
+        };
+        if (existingIds.has(ch.id)) {
+          await updateChannel(ch.id, payload);
+        } else {
+          await createChannel(payload, ch.id);
+        }
+      }
+      setBanner({
+        type: 'success',
+        text: `Se cargaron ${DEFAULT_CHANNELS.length} canales en vivo en español (Noticias, Latinos, Deportes, Novelas y Cine) en Firestore.`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Error al cargar el paquete de canales en español.',
+      });
+    } finally {
+      setSeedingChannels(false);
+    }
+  };
+
+  const NON_SPANISH_PATTERN =
+    /\b(ajman|alarabiya|al arabiya|al mashhad|al qamar|al shallal|al sharqiya|al wousta|al yaum|al yawm|arabia|arabiya|arabic|dubai|fujairah|mbc|nour tv|ntv uae|peace tv|pulse95|sharjah|sky news arabia|spacetoon|watar|fatafeat|osn|star world|star movies|fann|cinema 1|cinema 2|a2 cnn|albkanale|alpo|cna|cufo|fieri|news 24|ora news|panorama tv|report tv|rtsh|syri|tropoja|albania|johaniter|vizion plus|zjarr|cindie|english|bangla|chinese|urdu|persia|bollywood)\b|\.ae\b|\.al\b|alarabiya\.net|edgenextcdn\.net|omxx\.net|itworkscdn\.net|kwikmotion\.com|skynewsarabia\.com|spacetoongo\.com|albportal\.net|mediadesk\.al|balkanweb\.com|syritv\.al|prostream\.al|future\.al|digicom\.al/i;
+
+  const nonSpanishChannels = usingFirestoreChannels
+    ? channels.filter((ch) => {
+        if (DEFAULT_CHANNELS.some((d) => d.id === ch.id)) return false;
+        return NON_SPANISH_PATTERN.test(`${ch.name} ${ch.streamUrl} ${ch.currentProgram}`);
+      })
+    : [];
+
+  const handleRemoveNonSpanishChannels = async () => {
+    if (!usingFirestoreChannels || nonSpanishChannels.length === 0) return;
+    setCleaningChannels(true);
+    setBanner(null);
+    try {
+      for (const ch of nonSpanishChannels) {
+        await removeChannel(ch.id);
+      }
+      setBanner({
+        type: 'success',
+        text: `Se eliminaron ${nonSpanishChannels.length} canales árabes / no españoles de tu grilla.`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudieron eliminar los canales no españoles.',
+      });
+    } finally {
+      setCleaningChannels(false);
+    }
+  };
+
+  const handleResetToSpanishOnly = async () => {
+    setCleaningChannels(true);
+    setConfirmResetSpanish(false);
+    setBanner(null);
+    try {
+      const defaultIds = new Set(DEFAULT_CHANNELS.map((c) => c.id));
+      const existingIds = new Set(usingFirestoreChannels ? channels.map((c) => c.id) : []);
+
+      // 1. Delete every channel in Firestore that is not in the curated 100%-Spanish catalog
+      let removedCount = 0;
+      if (usingFirestoreChannels) {
+        for (const ch of channels) {
+          if (!defaultIds.has(ch.id)) {
+            await removeChannel(ch.id);
+            removedCount += 1;
+          }
+        }
+      }
+
+      // 2. Ensure all 40 verified Spanish-only channels exist and are up to date
+      for (const ch of DEFAULT_CHANNELS) {
+        const payload = {
+          number: ch.number,
+          name: ch.name,
+          category: ch.category,
+          streamUrl: ch.streamUrl,
+          quality: ch.quality,
+          artworkUrl: ch.artworkUrl,
+          currentProgram: ch.currentProgram,
+          nextProgram: ch.nextProgram,
+          programSchedule: ch.programSchedule,
+          minPlan: ch.minPlan,
+          isActive: true,
+        };
+        if (existingIds.has(ch.id)) {
+          await updateChannel(ch.id, payload);
+        } else {
+          await createChannel(payload, ch.id);
+        }
+      }
+
+      setBanner({
+        type: 'success',
+        text: `Limpieza completada: se eliminaron ${removedCount} canales extranjeros/anteriores y quedaron activos los ${DEFAULT_CHANNELS.length} canales 100% en español.`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo limpiar la grilla de canales.',
+      });
+    } finally {
+      setCleaningChannels(false);
+    }
+  };
+
+  const handleParseM3U = (raw: string, includeAllOverride?: boolean) => {
+    setM3uText(raw);
+    const useAll = includeAllOverride ?? m3uIncludeAll;
+    const maxNum = channels.reduce((acc, c) => Math.max(acc, c.number), 810);
+    const parsed = parseM3UPlaylistDetailed(raw, maxNum + 1, useAll);
+    setM3uPreview(parsed.channels);
+    setM3uStats({
+      skippedHttp: parsed.skippedHttp,
+      skippedGeo: parsed.skippedGeo,
+      skippedDuplicate: parsed.skippedDuplicate,
+      skippedTooLong: parsed.skippedTooLong,
+    });
+  };
+
+  const handleImportM3U = async () => {
+    if (m3uPreview.length === 0) return;
+    setImportingM3u(true);
+    setBanner(null);
+    try {
+      for (const item of m3uPreview) {
+        await createChannel({
+          number: item.number,
+          name: item.name,
+          category: item.category,
+          streamUrl: item.streamUrl,
+          quality: item.quality,
+          artworkUrl: item.artworkUrl,
+          currentProgram: 'Transmisión en Vivo',
+          nextProgram: 'Programación Continua',
+          programSchedule: '24 Horas',
+          minPlan: item.minPlan,
+          isActive: true,
+        });
+      }
+      setBanner({
+        type: 'success',
+        text: `Importación completada: ${m3uPreview.length} canales añadidos a Majaguas.net16 TV.`,
+      });
+      setM3uOpen(false);
+      setM3uText('');
+      setM3uPreview([]);
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Error durante la importación M3U.',
+      });
+    } finally {
+      setImportingM3u(false);
+    }
+  };
+
+  // Movie CRUD
+  const openNewMovie = () => {
+    setEditingMov(null);
+    setMovTitle('');
+    setMovGenre('Accion');
+    setMovYear(2025);
+    setMovDuration(95);
+    setMovSynopsis('');
+    setMovStreamUrl('');
+    setMovPosterUrl(ARTWORK_ASSETS.cinema);
+    setMovQuality('FHD');
+    setMovMinPlan('Basico');
+    setMovIsActive(true);
+    setMovModalOpen(true);
+  };
+
+  const openEditMovie = (mov: Movie) => {
+    setEditingMov(mov);
+    setMovTitle(mov.title);
+    setMovGenre(mov.genre);
+    setMovYear(mov.year);
+    setMovDuration(mov.durationMin);
+    setMovSynopsis(mov.synopsis);
+    setMovStreamUrl(mov.streamUrl);
+    setMovPosterUrl(mov.posterUrl);
+    setMovQuality(mov.quality);
+    setMovMinPlan(mov.minPlan);
+    setMovIsActive(mov.isActive);
+    setMovModalOpen(true);
+  };
+
+  const handleSaveMovie = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBanner(null);
+    setSavingMov(true);
+    try {
+      const payload = {
+        title: movTitle,
+        genre: movGenre,
+        year: movYear,
+        durationMin: movDuration,
+        synopsis: movSynopsis,
+        streamUrl: movStreamUrl,
+        posterUrl: movPosterUrl,
+        quality: movQuality,
+        minPlan: movMinPlan,
+        isActive: movIsActive,
+      };
+      if (editingMov && usingFirestoreMovies) {
+        await updateMovie(editingMov.id, payload);
+        setBanner({ type: 'success', text: `Película "${movTitle}" actualizada.` });
+      } else {
+        await createMovie(payload);
+        setBanner({ type: 'success', text: `Película "${movTitle}" publicada en el catálogo VOD.` });
+      }
+      setMovModalOpen(false);
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Error al guardar la película.',
+      });
+    } finally {
+      setSavingMov(false);
+    }
+  };
+
+  const handleDeleteMovie = async (mov: Movie) => {
+    try {
+      await removeMovie(mov.id);
+      setBanner({ type: 'success', text: `Película "${mov.title}" eliminada.` });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo eliminar la película.',
+      });
+    }
+  };
+
+  const handleDeleteAllMovies = async () => {
+    if (!usingFirestoreMovies || movies.length === 0) return;
+    setClearingMovies(true);
+    setConfirmClearMovies(false);
+    setBanner(null);
+    try {
+      const count = movies.length;
+      for (const m of movies) {
+        await removeMovie(m.id);
+      }
+      setBanner({
+        type: 'success',
+        text: `Se eliminaron todas las películas (${count}) de tu base de datos Firestore.`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudieron eliminar las películas.',
+      });
+    } finally {
+      setClearingMovies(false);
+    }
+  };
+
+  const filteredSubscribers = subscribers.filter((s) => {
+    const matchesStatus = subStatusFilter === 'all' || s.status === subStatusFilter;
+    const q = subSearch.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      s.fullName.toLowerCase().includes(q) ||
+      s.username.toLowerCase().includes(q) ||
+      s.contractCode.toLowerCase().includes(q);
+    return matchesStatus && matchesQuery;
+  });
+
+  const filteredChannels = channels.filter((c) => {
+    const q = channelSearch.trim().toLowerCase();
+    return (
+      !q ||
+      c.name.toLowerCase().includes(q) ||
+      c.category.toLowerCase().includes(q) ||
+      String(c.number).includes(q)
+    );
+  });
+
+  const filteredMovies = movies.filter((m) => {
+    const q = movieSearch.trim().toLowerCase();
+    return !q || m.title.toLowerCase().includes(q) || m.genre.toLowerCase().includes(q);
+  });
+
+  const pendingSubscribersCount = subscribers.filter((s) => s.status === 'pending').length;
+  const activeSubscribersCount = subscribers.filter((s) => s.status === 'active').length;
+  const activeChannelsCount = channels.filter((c) => c.isActive).length;
+  const activeMoviesCount = movies.filter((m) => m.isActive).length;
+  const consoleAuthUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/providers`;
+
+  return (
+    <div className="space-y-8">
+      {/* Header & Primary Action */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold text-amber-300">Consola ISP · Majaguas.net16 C.A</p>
+          <h1 className="font-display text-2xl md:text-3xl font-bold text-white mt-1">
+            Administración de Clientes, Canales y Películas
+          </h1>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          {activeTab === 'subscribers' && (
+            <>
+              <button
+                type="button"
+                onClick={() => void loadSubscribers()}
+                disabled={loadingSubs}
+                className="tv-focus h-10 px-3.5 rounded-lg bg-[#0D1B16]/85 hover:bg-white/14 disabled:opacity-60 border border-amber-200/18 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 text-amber-300 ${loadingSubs ? 'animate-spin' : ''}`} />
+                Actualizar
+              </button>
+              <button
+                type="button"
+                onClick={openNewSubscriber}
+                className="tv-focus h-10 px-4 rounded-lg bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:from-[#79D120] hover:to-[#95F238] text-[#061104] text-sm font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Nuevo Cliente
+              </button>
+            </>
+          )}
+          {activeTab === 'channels' && (
+            <>
+              <button
+                type="button"
+                onClick={handleSeedInitialCatalog}
+                disabled={seedingChannels}
+                className="tv-focus h-10 px-4 rounded-lg bg-[#0D1B16]/85 hover:bg-white/14 disabled:opacity-60 border border-amber-200/18 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Database className="w-4 h-4 text-[#85E62E]" />
+                {seedingChannels ? 'Cargando...' : `Paquete Español (${DEFAULT_CHANNELS.length})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setM3uOpen(true)}
+                className="tv-focus h-10 px-4 rounded-lg bg-[#0D1B16]/85 hover:bg-white/14 border border-amber-200/18 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Upload className="w-4 h-4 text-amber-300" />
+                Importar M3U
+              </button>
+              <button
+                type="button"
+                onClick={openNewChannel}
+                className="tv-focus h-10 px-4 rounded-lg bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:from-[#79D120] hover:to-[#95F238] text-[#061104] text-sm font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Nuevo Canal
+              </button>
+            </>
+          )}
+          {activeTab === 'movies' && (
+            <button
+              type="button"
+              onClick={openNewMovie}
+              className="tv-focus h-10 px-4 rounded-lg bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:from-[#79D120] hover:to-[#95F238] text-[#061104] text-sm font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Nueva Película
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Flat Single-Elevation KPI Strip (Tabular Numerals) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-5">
+          <p className="text-xs text-slate-300/80">Solicitudes pendientes</p>
+          <p
+            className={`font-mono tabular-nums text-2xl font-semibold mt-2 ${
+              pendingSubscribersCount > 0 ? 'text-amber-300' : 'text-white'
+            }`}
+          >
+            {pendingSubscribersCount}
+          </p>
+        </div>
+        <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-5">
+          <p className="text-xs text-slate-300/80">Clientes activos</p>
+          <p className="font-mono tabular-nums text-2xl font-semibold text-[#85E62E] mt-2">
+            {activeSubscribersCount}
+          </p>
+        </div>
+        <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-5">
+          <p className="text-xs text-slate-300/80">Canales al aire</p>
+          <p className="font-mono tabular-nums text-2xl font-semibold text-white mt-2">
+            {activeChannelsCount}
+          </p>
+        </div>
+        <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-5">
+          <p className="text-xs text-slate-300/80">Total clientes registrados</p>
+          <p className="font-mono tabular-nums text-2xl font-semibold text-white mt-2">
+            {subscribers.length}
+          </p>
+        </div>
+      </div>
+
+      {/* Feedback Banner */}
+      {banner && (
+        <div
+          role="status"
+          className={`rounded-xl border px-4 py-3.5 text-sm flex items-start justify-between gap-4 ${
+            banner.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+              : banner.type === 'warning'
+                ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                : 'bg-red-500/10 border-red-500/30 text-red-200'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            {banner.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            )}
+            <span>{banner.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            aria-label="Cerrar aviso"
+            className="text-current opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Segmented Navigation Tabs */}
+      <div className="flex items-center gap-1 p-1 bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 rounded-xl w-fit overflow-x-auto max-w-full">
+        <button
+          type="button"
+          onClick={() => setActiveTab('subscribers')}
+          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'subscribers'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          Clientes ISP
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('channels')}
+          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'channels'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Tv className="w-4 h-4" />
+          Canales IPTV
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('movies')}
+          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'movies'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Film className="w-4 h-4" />
+          Películas VOD
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('setup')}
+          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'setup'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Settings className="w-4 h-4" />
+          Configuración Smart TV
+        </button>
+      </div>
+
+      {/* TAB 1: SUBSCRIBERS */}
+      {activeTab === 'subscribers' && (
+        <section className="space-y-4">
+          {pendingSubscribersCount > 0 && (
+            <div className="rounded-xl bg-amber-500/12 border border-amber-300/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="font-display text-sm font-semibold text-amber-200">
+                  Tienes {pendingSubscribersCount}{' '}
+                  {pendingSubscribersCount === 1
+                    ? 'solicitud nueva esperando aprobación'
+                    : 'solicitudes nuevas esperando aprobación'}
+                </p>
+                <p className="text-xs text-slate-200/85 mt-0.5">
+                  Haz clic en Aprobar para dar acceso inmediato a la programación de Smart TV.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubStatusFilter('pending')}
+                className="tv-focus h-9 px-3.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-100 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Ver Pendientes ({pendingSubscribersCount})
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={subSearch}
+                onChange={(e) => setSubSearch(e.target.value)}
+                placeholder="Buscar por nombre, usuario o contrato..."
+                className="tv-focus w-full h-10 pl-10 pr-4 rounded-lg bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 text-sm text-white placeholder:text-slate-500"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 rounded-lg overflow-x-auto max-w-full">
+              {(['all', 'pending', 'active', 'suspended', 'expired'] as const).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setSubStatusFilter(status)}
+                  className={`tv-focus px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    subStatusFilter === status
+                      ? status === 'pending'
+                        ? 'bg-amber-400/25 text-amber-200'
+                        : 'bg-white/12 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {status === 'all'
+                    ? 'Todos'
+                    : status === 'pending'
+                      ? `Pendientes${pendingSubscribersCount > 0 ? ` (${pendingSubscribersCount})` : ''}`
+                      : status === 'active'
+                        ? 'Activos'
+                        : status === 'suspended'
+                          ? 'Suspendidos'
+                          : 'Vencidos'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 overflow-x-auto">
+            {loadingSubs ? (
+              <div className="p-8 space-y-3">
+                {[1, 2, 3].map((row) => (
+                  <div key={row} className="h-10 rounded bg-white/5 animate-pulse" />
+                ))}
+              </div>
+            ) : filteredSubscribers.length === 0 ? (
+              <div className="p-12 text-center space-y-3">
+                <Users className="w-9 h-9 text-slate-500 mx-auto" />
+                <h3 className="font-display text-lg font-semibold text-white">
+                  {subscribers.length === 0
+                    ? 'Aún no hay clientes registrados'
+                    : 'No hay clientes que coincidan con el filtro'}
+                </h3>
+                <p className="text-sm text-slate-400 max-w-md mx-auto">
+                  Crea el primer usuario y contraseña para que tus clientes de fibra óptica ingresen a
+                  MAJAGUAS.NET16 TV en su Smart TV.
+                </p>
+                {subscribers.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={openNewSubscriber}
+                    className="tv-focus inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#071104] text-sm font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Registrar Primer Cliente
+                  </button>
+                )}
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-white/10 text-xs text-slate-400">
+                    <th className="py-3.5 px-4 font-medium">Contrato</th>
+                    <th className="py-3.5 px-4 font-medium">Cliente / Usuario</th>
+                    <th className="py-3.5 px-4 font-medium">Plan</th>
+                    <th className="py-3.5 px-4 font-medium text-right">Pantallas</th>
+                    <th className="py-3.5 px-4 font-medium">Vencimiento</th>
+                    <th className="py-3.5 px-4 font-medium">Estado</th>
+                    <th className="py-3.5 px-4 font-medium text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/8 text-sm">
+                  {filteredSubscribers.map((sub) => (
+                    <tr key={sub.id} className="hover:bg-white/[0.03] transition-colors">
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-slate-300">
+                        {sub.contractCode}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <p className="font-medium text-white">{sub.fullName}</p>
+                        <p className="text-xs text-slate-400 font-mono">
+                          {sub.username} · {sub.authProvisioned ? 'Acceso activo' : 'Pendiente Auth'}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-200">{sub.plan}</td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-200">
+                        {sub.maxScreens}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-slate-300">
+                        {sub.expiresAt}
+                      </td>
+                      <td className="py-3.5 px-4 text-xs font-medium">
+                        {sub.status === 'pending' ? (
+                          <span className="text-amber-300 font-semibold">Pendiente</span>
+                        ) : sub.status === 'active' ? (
+                          <span className="text-[#85E62E]">Activo</span>
+                        ) : sub.status === 'suspended' ? (
+                          <span className="text-amber-400">Suspendido</span>
+                        ) : (
+                          <span className="text-red-400">Vencido</span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {sub.status === 'pending' ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleApproveSubscriber(sub)}
+                              title="Aprobar acceso del cliente"
+                              className="tv-focus h-8 px-3 rounded-lg bg-[#6BBF1A] hover:bg-[#85E62E] text-[#061104] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Aprobar
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleSubStatus(sub)}
+                              title={sub.status === 'active' ? 'Suspender cliente' : 'Reactivar cliente'}
+                              className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                            >
+                              {sub.status === 'active' ? (
+                                <PauseCircle className="w-4 h-4 text-amber-400" />
+                              ) : (
+                                <PlayCircle className="w-4 h-4 text-emerald-400" />
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openEditSubscriber(sub)}
+                            title="Editar cliente"
+                            className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteSubscriber(sub)}
+                            title="Eliminar cliente"
+                            className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-red-500/15 hover:text-red-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* TAB 2: CHANNELS */}
+      {activeTab === 'channels' && (
+        <section className="space-y-4">
+          {!usingFirestoreChannels && (
+            <div className="rounded-xl bg-[#12181F] border border-[#6BBF1A]/35 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="font-display font-semibold text-white">
+                  Guardar paquete de {DEFAULT_CHANNELS.length} canales en español en Firestore
+                </p>
+                <p className="text-sm text-slate-400">
+                  Incluye canales en vivo de Noticias, Latinos, Deportes, Novelas y Cine 24/7 listos para editar
+                  o ampliar con tus propias listas M3U.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSeedInitialCatalog}
+                disabled={seedingChannels}
+                className="tv-focus h-10 px-4 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] disabled:opacity-60 text-[#071104] text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Database className="w-4 h-4" />
+                {seedingChannels ? 'Guardando...' : `Guardar ${DEFAULT_CHANNELS.length} Canales Español`}
+              </button>
+            </div>
+          )}
+
+          {usingFirestoreChannels && (
+            <div className="rounded-xl bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="font-display text-sm font-semibold text-white">
+                  {nonSpanishChannels.length > 0
+                    ? `Se detectaron ${nonSpanishChannels.length} canales árabes o en otro idioma`
+                    : 'Limpieza rápida de grilla en español'}
+                </p>
+                <p className="text-xs text-slate-400">
+                  {nonSpanishChannels.length > 0
+                    ? 'Elimina en un clic todos los canales árabes, albaneses o en otros idiomas, o deja únicamente el paquete verificado de 40 canales en español.'
+                    : 'Si tienes canales importados en otros idiomas o enlaces antiguos, puedes restablecer tu grilla para dejar únicamente los 40 canales verificados en español.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {nonSpanishChannels.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveNonSpanishChannels}
+                    disabled={cleaningChannels}
+                    className="tv-focus h-9 px-3.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 disabled:opacity-60 border border-red-500/35 text-red-200 text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {cleaningChannels
+                      ? 'Eliminando...'
+                      : `Eliminar No Españoles (${nonSpanishChannels.length})`}
+                  </button>
+                )}
+                {!confirmResetSpanish ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetSpanish(true)}
+                    disabled={cleaningChannels}
+                    className="tv-focus h-9 px-3.5 rounded-lg bg-white/8 hover:bg-white/14 disabled:opacity-60 border border-white/12 text-slate-200 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                  >
+                    Dejar Solo Español ({DEFAULT_CHANNELS.length})
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleResetToSpanishOnly}
+                      disabled={cleaningChannels}
+                      className="tv-focus h-9 px-3.5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] disabled:opacity-60 text-[#071104] text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    >
+                      {cleaningChannels ? 'Limpiando...' : 'Confirmar Solo Español'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetSpanish(false)}
+                      className="tv-focus h-9 px-3 rounded-lg bg-white/8 hover:bg-white/14 text-slate-300 text-xs cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={channelSearch}
+              onChange={(e) => setChannelSearch(e.target.value)}
+              placeholder="Buscar canal por número, nombre o categoría..."
+              className="tv-focus w-full h-10 pl-10 pr-4 rounded-lg bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 text-sm text-white placeholder:text-slate-500"
+            />
+          </div>
+
+          <div className="rounded-xl bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-white/10 text-xs text-slate-400">
+                  <th className="py-3.5 px-4 font-medium">N.º</th>
+                  <th className="py-3.5 px-4 font-medium">Canal / Programación</th>
+                  <th className="py-3.5 px-4 font-medium">Categoría</th>
+                  <th className="py-3.5 px-4 font-medium">Calidad</th>
+                  <th className="py-3.5 px-4 font-medium">Plan Mínimo</th>
+                  <th className="py-3.5 px-4 font-medium">Estado</th>
+                  <th className="py-3.5 px-4 font-medium text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/8 text-sm">
+                {filteredChannels.map((ch) => (
+                  <tr key={ch.id} className="hover:bg-white/[0.03] transition-colors">
+                    <td className="py-3.5 px-4 font-mono tabular-nums font-semibold text-[#80D926]">
+                      {String(ch.number).padStart(3, '0')}
+                    </td>
+                    <td className="py-3.5 px-4 max-w-xs">
+                      <p className="font-medium text-white truncate">{ch.name}</p>
+                      <p className="text-xs text-slate-400 truncate">{ch.currentProgram}</p>
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-300">{ch.category}</td>
+                    <td className="py-3.5 px-4 font-mono text-xs text-slate-300">{ch.quality}</td>
+                    <td className="py-3.5 px-4 text-slate-300">{ch.minPlan}</td>
+                    <td className="py-3.5 px-4 text-xs font-medium">
+                      {ch.isActive ? (
+                        <span className="text-emerald-400">Al aire</span>
+                      ) : (
+                        <span className="text-slate-400">Oculto</span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditChannel(ch)}
+                          title="Editar canal"
+                          className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        {usingFirestoreChannels && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteChannel(ch)}
+                            title="Eliminar canal"
+                            className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-red-500/15 hover:text-red-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 3: MOVIES VOD */}
+      {activeTab === 'movies' && (
+        <section className="space-y-4">
+          {usingFirestoreMovies && movies.length > 0 && (
+            <div className="rounded-xl bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="font-display text-sm font-semibold text-white">
+                  Vaciar catálogo de películas guardadas
+                </p>
+                <p className="text-xs text-slate-400">
+                  Elimina en un clic todas las películas actualmente almacenadas en Firestore para dejar el
+                  catálogo vacío o cargar tus propios títulos.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {!confirmClearMovies ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearMovies(true)}
+                    disabled={clearingMovies}
+                    className="tv-focus h-9 px-3.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 disabled:opacity-60 border border-red-500/35 text-red-200 text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Eliminar Todas ({movies.length})
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleDeleteAllMovies}
+                      disabled={clearingMovies}
+                      className="tv-focus h-9 px-3.5 rounded-lg bg-red-500 hover:bg-red-400 disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    >
+                      {clearingMovies ? 'Eliminando...' : 'Confirmar Eliminación'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearMovies(false)}
+                      className="tv-focus h-9 px-3 rounded-lg bg-white/8 hover:bg-white/14 text-slate-300 text-xs cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={movieSearch}
+              onChange={(e) => setMovieSearch(e.target.value)}
+              placeholder="Buscar película por título o género..."
+              className="tv-focus w-full h-10 pl-10 pr-4 rounded-lg bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 text-sm text-white placeholder:text-slate-500"
+            />
+          </div>
+
+          <div className="rounded-xl bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 overflow-x-auto">
+            {filteredMovies.length === 0 ? (
+              <div className="p-12 text-center space-y-3">
+                <Film className="w-9 h-9 text-slate-500 mx-auto" />
+                <h3 className="font-display text-lg font-semibold text-white">
+                  {movies.length === 0
+                    ? 'No hay películas cargadas'
+                    : 'No hay películas que coincidan con la búsqueda'}
+                </h3>
+                <p className="text-sm text-slate-400 max-w-md mx-auto">
+                  Cuando quieras agregar tus propias películas en streaming (.m3u8 o .mp4), usa el botón
+                  Nueva Película.
+                </p>
+              </div>
+            ) : (
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-white/10 text-xs text-slate-400">
+                  <th className="py-3.5 px-4 font-medium">Película</th>
+                  <th className="py-3.5 px-4 font-medium">Género</th>
+                  <th className="py-3.5 px-4 font-medium text-right">Año</th>
+                  <th className="py-3.5 px-4 font-medium text-right">Duración</th>
+                  <th className="py-3.5 px-4 font-medium">Calidad</th>
+                  <th className="py-3.5 px-4 font-medium">Plan</th>
+                  <th className="py-3.5 px-4 font-medium text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/8 text-sm">
+                {filteredMovies.map((mov) => (
+                  <tr key={mov.id} className="hover:bg-white/[0.03] transition-colors">
+                    <td className="py-3.5 px-4 max-w-xs">
+                      <p className="font-medium text-white truncate">{mov.title}</p>
+                      <p className="text-xs text-slate-400 truncate">{mov.synopsis}</p>
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-300">{mov.genre}</td>
+                    <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-300">
+                      {mov.year}
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-300">
+                      {mov.durationMin} min
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-xs text-slate-300">{mov.quality}</td>
+                    <td className="py-3.5 px-4 text-slate-300">{mov.minPlan}</td>
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditMovie(mov)}
+                          title="Editar película"
+                          className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        {usingFirestoreMovies && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMovie(mov)}
+                            title="Eliminar película"
+                            className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-red-500/15 hover:text-red-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* TAB 4: SETUP INSTRUCTIONS FOR ISP OWNER */}
+      {activeTab === 'setup' && (
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="rounded-xl bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 p-6 space-y-4">
+            <h2 className="font-display text-lg font-semibold text-white">
+              Activar Acceso con Usuario y Contraseña
+            </h2>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Para que los clientes que crees en este panel puedan iniciar sesión directamente desde sus
+              Smart TV usando su usuario (convertido automáticamente a{' '}
+              <span className="font-mono text-white">usuario@{CLIENT_AUTH_DOMAIN}</span>) y contraseña,
+              habilita el proveedor Correo/Contraseña una sola vez en Firebase Console:
+            </p>
+            <ol className="list-decimal list-inside space-y-2 text-sm text-slate-300">
+              <li>Abre la pestaña Sign-in method de Firebase Authentication en tu proyecto.</li>
+              <li>Haz clic en Correo electrónico / Contraseña (Email/Password) y activa el interruptor.</li>
+              <li>Guarda los cambios. Desde ese instante, cada cliente nuevo quedará habilitado al instante.</li>
+            </ol>
+            <a
+              href={consoleAuthUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="tv-focus inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#071104] text-sm font-semibold transition-colors"
+            >
+              Abrir Firebase Authentication
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          </div>
+
+          <div className="rounded-xl bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 p-6 space-y-4">
+            <h2 className="font-display text-lg font-semibold text-white">
+              Despliegue en Smart TV y Señales HLS
+            </h2>
+            <div className="space-y-3 text-sm text-slate-300 leading-relaxed">
+              <p>
+                <strong className="text-white">Streams compatibles:</strong> Añade enlaces{' '}
+                <span className="font-mono text-white">.m3u8</span> (HLS) o{' '}
+                <span className="font-mono text-white">.mp4</span> desde tu servidor de cabecera IPTV
+                (Flussonic, Xtream, Nimble o Nginx-RTMP) con cabeceras CORS habilitadas y HTTPS.
+              </p>
+              <p>
+                <strong className="text-white">Control Remoto Smart TV:</strong> La interfaz soporta
+                navegación completa por flechas direccionales, tecla Enter, teclado numérico 0–9 para cambio
+                directo de canal, tecla F para pantalla completa y teclado virtual en pantalla.
+              </p>
+              <p>
+                <strong className="text-white">Control de morosidad:</strong> Al cambiar el estado de un
+                cliente a <em>Suspendido</em> o <em>Vencido</em> en este panel, su acceso a los canales queda
+                restringido automáticamente en su Smart TV.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* MODAL: CREATE / EDIT SUBSCRIBER */}
+      {subModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-[#12181F] border border-white/15 p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-xl font-semibold text-white">
+                {editingSub ? 'Editar Cliente ISP' : 'Nuevo Cliente Smart TV'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSubModalOpen(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSubscriber} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Nombre completo</label>
+                  <input
+                    required
+                    value={subFullName}
+                    onChange={(e) => setSubFullName(e.target.value)}
+                    placeholder="ej. María González"
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Código de contrato</label>
+                  <input
+                    required
+                    value={subContract}
+                    onChange={(e) => setSubContract(e.target.value)}
+                    placeholder="MJ-2026-0001"
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Usuario Smart TV</label>
+                  <input
+                    required
+                    value={subUsername}
+                    onChange={(e) => setSubUsername(e.target.value)}
+                    placeholder="ej. maria.gonzalez"
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
+                  />
+                </div>
+                {!editingSub && (
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-slate-300">
+                      Contraseña inicial (mín. 6)
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      minLength={6}
+                      value={subPassword}
+                      onChange={(e) => setSubPassword(e.target.value)}
+                      placeholder="ej. Majaguas2026"
+                      className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Plan de TV</label>
+                  <select
+                    value={subPlan}
+                    onChange={(e) => setSubPlan(e.target.value as PlanTier)}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  >
+                    {PLAN_TIERS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Pantallas</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={subScreens}
+                    onChange={(e) => setSubScreens(Number(e.target.value))}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Estado</label>
+                  <select
+                    value={subStatus}
+                    onChange={(e) => setSubStatus(e.target.value as SubscriberStatus)}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  >
+                    <option value="pending">Pendiente de aprobación</option>
+                    <option value="active">Activo</option>
+                    <option value="suspended">Suspendido</option>
+                    <option value="expired">Vencido</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">Fecha de vencimiento</label>
+                <input
+                  type="date"
+                  required
+                  value={subExpires}
+                  onChange={(e) => setSubExpires(e.target.value)}
+                  className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setSubModalOpen(false)}
+                  className="tv-focus h-10 px-4 rounded-lg bg-white/8 hover:bg-white/15 text-sm text-slate-200 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingSub}
+                  className="tv-focus h-10 px-5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] disabled:opacity-60 text-[#071104] text-sm font-semibold cursor-pointer"
+                >
+                  {savingSub ? 'Guardando...' : editingSub ? 'Guardar Cambios' : 'Crear Cliente'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CREATE / EDIT CHANNEL */}
+      {chModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-xl rounded-2xl bg-[#0D1B16]/95 backdrop-blur-xl border border-amber-200/20 p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-xl font-semibold text-white">
+                {editingCh ? 'Editar Canal IPTV' : 'Agregar Canal IPTV'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setChModalOpen(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveChannel} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Número</label>
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    max={9999}
+                    value={chNumber}
+                    onChange={(e) => setChNumber(Number(e.target.value))}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
+                  />
+                </div>
+                <div className="sm:col-span-2 space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Nombre del canal</label>
+                  <input
+                    required
+                    value={chName}
+                    onChange={(e) => setChName(e.target.value)}
+                    placeholder="ej. Majaguas Deportes 2 HD"
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">
+                  URL del Stream (HLS .m3u8 o .mp4)
+                </label>
+                <input
+                  required
+                  type="url"
+                  value={chStreamUrl}
+                  onChange={(e) => setChStreamUrl(e.target.value)}
+                  placeholder="https://servidor-iptv.majaguas.net16/live/canal1/index.m3u8"
+                  className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Categoría</label>
+                  <select
+                    value={chCategory}
+                    onChange={(e) => setChCategory(e.target.value as ChannelCategory)}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  >
+                    {CHANNEL_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Calidad</label>
+                  <select
+                    value={chQuality}
+                    onChange={(e) => setChQuality(e.target.value as VideoQuality)}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  >
+                    {VIDEO_QUALITIES.map((q) => (
+                      <option key={q} value={q}>
+                        {q}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Plan mínimo</label>
+                  <select
+                    value={chMinPlan}
+                    onChange={(e) => setChMinPlan(e.target.value as PlanTier)}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  >
+                    {PLAN_TIERS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Programa actual (EPG)</label>
+                  <input
+                    required
+                    value={chCurrentProg}
+                    onChange={(e) => setChCurrentProg(e.target.value)}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Siguiente programa</label>
+                  <input
+                    value={chNextProg}
+                    onChange={(e) => setChNextProg(e.target.value)}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Horario EPG</label>
+                  <input
+                    value={chSchedule}
+                    onChange={(e) => setChSchedule(e.target.value)}
+                    placeholder="20:00 - 22:00"
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Portada rápida</label>
+                  <select
+                    value={ARTWORK_PRESETS.some((p) => p.value === chArtwork) ? chArtwork : '__custom'}
+                    onChange={(e) => {
+                      if (e.target.value !== '__custom') setChArtwork(e.target.value);
+                    }}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  >
+                    {ARTWORK_PRESETS.map((preset) => (
+                      <option key={preset.label} value={preset.value}>
+                        {preset.label}
+                      </option>
+                    ))}
+                    <option value="__custom">URL personalizada</option>
+                  </select>
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={chIsActive}
+                  onChange={(e) => setChIsActive(e.target.checked)}
+                  className="accent-[#6BBF1A] w-4 h-4"
+                />
+                Canal activo y visible para clientes Smart TV
+              </label>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setChModalOpen(false)}
+                  className="tv-focus h-10 px-4 rounded-lg bg-white/8 hover:bg-white/15 text-sm text-slate-200 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingCh}
+                  className="tv-focus h-10 px-5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] disabled:opacity-60 text-[#071104] text-sm font-semibold cursor-pointer"
+                >
+                  {savingCh ? 'Guardando...' : 'Guardar Canal'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CREATE / EDIT MOVIE */}
+      {movModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-xl rounded-2xl bg-[#0D1B16]/95 backdrop-blur-xl border border-amber-200/20 p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-xl font-semibold text-white">
+                {editingMov ? 'Editar Película VOD' : 'Enlazar Película en Streaming'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setMovModalOpen(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveMovie} className="space-y-4">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">Título de la película</label>
+                <input
+                  required
+                  value={movTitle}
+                  onChange={(e) => setMovTitle(e.target.value)}
+                  placeholder="ej. Sintel — Edición 4K"
+                  className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">
+                  URL del Video en Streaming (.m3u8 o .mp4 HTTPS)
+                </label>
+                <input
+                  required
+                  type="url"
+                  value={movStreamUrl}
+                  onChange={(e) => setMovStreamUrl(e.target.value)}
+                  placeholder="https://cdn.majaguas.net16/vod/pelicula.m3u8"
+                  className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Género</label>
+                  <select
+                    value={movGenre}
+                    onChange={(e) => setMovGenre(e.target.value as MovieGenre)}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  >
+                    {MOVIE_GENRES.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Año</label>
+                  <input
+                    required
+                    type="number"
+                    min={1900}
+                    max={2100}
+                    value={movYear}
+                    onChange={(e) => setMovYear(Number(e.target.value))}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Duración (min)</label>
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    max={600}
+                    value={movDuration}
+                    onChange={(e) => setMovDuration(Number(e.target.value))}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Calidad</label>
+                  <select
+                    value={movQuality}
+                    onChange={(e) => setMovQuality(e.target.value as VideoQuality)}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  >
+                    {VIDEO_QUALITIES.map((q) => (
+                      <option key={q} value={q}>
+                        {q}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Plan mínimo</label>
+                  <select
+                    value={movMinPlan}
+                    onChange={(e) => setMovMinPlan(e.target.value as PlanTier)}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  >
+                    {PLAN_TIERS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Portada</label>
+                  <select
+                    value={ARTWORK_PRESETS.some((p) => p.value === movPosterUrl) ? movPosterUrl : '__custom'}
+                    onChange={(e) => {
+                      if (e.target.value !== '__custom') setMovPosterUrl(e.target.value);
+                    }}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  >
+                    {ARTWORK_PRESETS.map((preset) => (
+                      <option key={preset.label} value={preset.value}>
+                        {preset.label}
+                      </option>
+                    ))}
+                    <option value="__custom">URL personalizada</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">Sinopsis</label>
+                <textarea
+                  required
+                  rows={3}
+                  maxLength={360}
+                  value={movSynopsis}
+                  onChange={(e) => setMovSynopsis(e.target.value)}
+                  placeholder="Resumen breve que verán tus clientes en su Smart TV..."
+                  className="tv-focus w-full p-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                />
+              </div>
+
+              <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={movIsActive}
+                  onChange={(e) => setMovIsActive(e.target.checked)}
+                  className="accent-[#6BBF1A] w-4 h-4"
+                />
+                Película activa y visible en el catálogo Smart TV
+              </label>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setMovModalOpen(false)}
+                  className="tv-focus h-10 px-4 rounded-lg bg-white/8 hover:bg-white/15 text-sm text-slate-200 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingMov}
+                  className="tv-focus h-10 px-5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] disabled:opacity-60 text-[#071104] text-sm font-semibold cursor-pointer"
+                >
+                  {savingMov ? 'Guardando...' : 'Guardar Película'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: M3U BULK IMPORT */}
+      {m3uOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl rounded-2xl bg-[#0D1B16]/95 backdrop-blur-xl border border-amber-200/20 p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-xl font-semibold text-white">
+                Importar Lista IPTV (.M3U / .M3U8)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setM3uOpen(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <p className="text-sm text-slate-300">
+                  Pega tu lista <span className="font-mono text-white">#EXTM3U</span> (hasta 100 canales) o
+                  prueba con nuestra lista gratuita en español:
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleParseM3U(SAMPLE_FREE_M3U_PLAYLIST)}
+                  className="tv-focus px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-medium text-[#80D926] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Cargar M3U de Prueba Gratis
+                </button>
+              </div>
+              <textarea
+                rows={7}
+                value={m3uText}
+                onChange={(e) => handleParseM3U(e.target.value)}
+                placeholder={'#EXTM3U\n#EXTINF:-1 group-title="Deportes",Canal Deportivo HD\nhttps://ejemplo.com/live/deportes.m3u8'}
+                className="tv-focus w-full p-3 rounded-xl bg-[#0A1612] border border-amber-200/18 text-xs font-mono text-white placeholder:text-slate-500"
+              />
+              <label className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={m3uIncludeAll}
+                  onChange={(e) => {
+                    setM3uIncludeAll(e.target.checked);
+                    handleParseM3U(m3uText, e.target.checked);
+                  }}
+                  className="accent-[#6BBF1A] w-4 h-4"
+                />
+                Incluir también enlaces http://, duplicados y marcados como geobloqueados
+              </label>
+              {m3uStats &&
+                (m3uStats.skippedHttp > 0 ||
+                  m3uStats.skippedGeo > 0 ||
+                  m3uStats.skippedDuplicate > 0 ||
+                  m3uStats.skippedTooLong > 0) && (
+                  <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-2">
+                    Filtrados automáticamente para evitar fallos de reproducción:{' '}
+                    {[
+                      m3uStats.skippedHttp > 0 ? `${m3uStats.skippedHttp} enlaces http:// inseguros` : '',
+                      m3uStats.skippedGeo > 0 ? `${m3uStats.skippedGeo} geobloqueados` : '',
+                      m3uStats.skippedDuplicate > 0 ? `${m3uStats.skippedDuplicate} duplicados` : '',
+                      m3uStats.skippedTooLong > 0 ? `${m3uStats.skippedTooLong} URLs inválidas` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    .
+                  </p>
+                )}
+              {m3uPreview.length > 0 && (
+                <div className="rounded-xl bg-[#0A0E12] border border-white/10 p-3 max-h-44 overflow-y-auto space-y-1.5">
+                  <p className="text-xs font-medium text-[#80D926]">
+                    {m3uPreview.length} canales HTTPS válidos listos para importar:
+                  </p>
+                  {m3uPreview.map((item) => (
+                    <div
+                      key={`${item.number}-${item.name}`}
+                      className="flex items-center justify-between text-xs text-slate-300 py-1 border-b border-white/5 last:border-none"
+                    >
+                      <span className="truncate">
+                        <span className="font-mono text-slate-400 mr-2">#{item.number}</span>
+                        {item.name}
+                      </span>
+                      <span className="text-slate-400 shrink-0 ml-2">
+                        {item.category} · {item.quality}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => setM3uOpen(false)}
+                className="tv-focus h-10 px-4 rounded-lg bg-white/8 hover:bg-white/15 text-sm text-slate-200 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleImportM3U}
+                disabled={m3uPreview.length === 0 || importingM3u}
+                className="tv-focus h-10 px-5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] disabled:opacity-50 text-[#071104] text-sm font-semibold cursor-pointer"
+              >
+                {importingM3u ? 'Importando...' : `Importar ${m3uPreview.length} Canales`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

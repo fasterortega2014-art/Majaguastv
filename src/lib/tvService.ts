@@ -1,0 +1,701 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  query,
+  where,
+  limit,
+  serverTimestamp,
+  onSnapshot,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import {
+  db,
+  auth,
+  handleFirestoreError,
+  OperationType,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  usernameToAuthEmail,
+} from './firebase';
+import {
+  SCHEMA_LIMITS,
+  type Channel,
+  type Movie,
+  type MovieGenre,
+  type Subscriber,
+  type WatchHistoryItem,
+  type ChannelCategory,
+  type PlanTier,
+  type VideoQuality,
+  type SubscriberStatus,
+} from '../types/tv';
+
+const LOCAL_FAVS_KEY = 'majaguas_tv_favorites_v1';
+const LOCAL_HISTORY_KEY = 'majaguas_tv_history_v1';
+
+export function sanitizeId(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 80);
+  return cleaned || `id_${Date.now()}`;
+}
+
+export async function checkIsAdmin(uid: string, email: string | null, emailVerified: boolean): Promise<boolean> {
+  if (!emailVerified) return false;
+  if (email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) return true;
+  const path = `admins/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'admins', uid));
+    return snap.exists();
+  } catch (error) {
+    // Non-admin reading own non-existent admin doc is allowed by rule get(uid == adminId)
+    console.warn('Admin verification check skipped:', error);
+    return false;
+  }
+}
+
+export async function fetchSubscriberForUid(uid: string): Promise<Subscriber | null> {
+  const path = 'subscribers';
+  try {
+    const q = query(collection(db, path), where('authUid', '==', uid), limit(1));
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    const d = snap.docs[0];
+    const data = d.data();
+    return {
+      id: d.id,
+      username: String(data.username || ''),
+      authEmail: String(data.authEmail || ''),
+      authUid: String(data.authUid || ''),
+      fullName: String(data.fullName || ''),
+      contractCode: String(data.contractCode || ''),
+      plan: (data.plan as PlanTier) || 'Basico',
+      maxScreens: Number(data.maxScreens || 1),
+      status: (data.status as SubscriberStatus) || 'pending',
+      expiresAt: String(data.expiresAt || ''),
+      authProvisioned: Boolean(data.authProvisioned),
+      createdBy: String(data.createdBy || ''),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+/**
+ * Real-time listener for a logged-in subscriber's record so their Smart TV
+ * automatically unlocks the moment the ISP administrator approves their request.
+ */
+export function subscribeSubscriberForUid(
+  uid: string,
+  onData: (subscriber: Subscriber | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'subscribers';
+  const q = query(collection(db, path), where('authUid', '==', uid), limit(1));
+  return onSnapshot(
+    q,
+    (snap) => {
+      if (snap.empty) {
+        onData(null);
+        return;
+      }
+      const d = snap.docs[0];
+      const data = d.data();
+      onData({
+        id: d.id,
+        username: String(data.username || ''),
+        authEmail: String(data.authEmail || ''),
+        authUid: String(data.authUid || ''),
+        fullName: String(data.fullName || ''),
+        contractCode: String(data.contractCode || ''),
+        plan: (data.plan as PlanTier) || 'Basico',
+        maxScreens: Number(data.maxScreens || 1),
+        status: (data.status as SubscriberStatus) || 'pending',
+        expiresAt: String(data.expiresAt || ''),
+        authProvisioned: Boolean(data.authProvisioned),
+        createdBy: String(data.createdBy || ''),
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+/**
+ * Creates a strictly pending access request document at /subscribers/{uid}
+ * for a newly self-registered client. Only the ISP admin can approve it.
+ */
+export async function submitSelfRegistrationRequest(input: {
+  uid: string;
+  username: string;
+  authEmail: string;
+  fullName: string;
+}): Promise<Subscriber> {
+  const cleanUsername = input.username
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '')
+    .slice(0, SCHEMA_LIMITS.USERNAME_MAX);
+  const cleanName = input.fullName.trim().slice(0, SCHEMA_LIMITS.FULL_NAME_MAX);
+  const shortUid = input.uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || 'TV2026';
+  const contractCode = `SOL-${shortUid}`;
+  const expiresAt = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+  const path = `subscribers/${input.uid}`;
+
+  const docData = {
+    username: cleanUsername,
+    authEmail: input.authEmail.slice(0, 160),
+    authUid: input.uid.slice(0, 128),
+    fullName: cleanName,
+    contractCode,
+    plan: 'Basico' as PlanTier,
+    maxScreens: 1,
+    status: 'pending' as SubscriberStatus,
+    expiresAt,
+    authProvisioned: true,
+    createdBy: input.uid.slice(0, 128),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'subscribers', input.uid), docData);
+    return {
+      id: input.uid,
+      username: cleanUsername,
+      authEmail: docData.authEmail,
+      authUid: docData.authUid,
+      fullName: cleanName,
+      contractCode,
+      plan: 'Basico',
+      maxScreens: 1,
+      status: 'pending',
+      expiresAt,
+      authProvisioned: true,
+      createdBy: docData.createdBy,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeChannels(
+  isAdminView: boolean,
+  onData: (channels: Channel[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'channels';
+  const q = isAdminView
+    ? query(collection(db, path), limit(100))
+    : query(collection(db, path), where('isActive', '==', true), limit(100));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: Channel[] = snapshot.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            number: Number(data.number || 1),
+            name: String(data.name || ''),
+            category: (data.category as ChannelCategory) || 'Entretenimiento',
+            streamUrl: String(data.streamUrl || ''),
+            quality: (data.quality as VideoQuality) || 'HD',
+            artworkUrl: String(data.artworkUrl || ''),
+            currentProgram: String(data.currentProgram || 'Transmisión en Vivo'),
+            nextProgram: String(data.nextProgram || ''),
+            programSchedule: String(data.programSchedule || '24 Horas'),
+            minPlan: (data.minPlan as PlanTier) || 'Basico',
+            isActive: Boolean(data.isActive),
+          };
+        })
+        .sort((a, b) => a.number - b.number);
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export interface ChannelInput {
+  number: number;
+  name: string;
+  category: ChannelCategory;
+  streamUrl: string;
+  quality: VideoQuality;
+  artworkUrl: string;
+  currentProgram: string;
+  nextProgram: string;
+  programSchedule: string;
+  minPlan: PlanTier;
+  isActive: boolean;
+}
+
+function normalizeChannelPayload(input: ChannelInput) {
+  const safeNumber = Math.max(1, Math.min(9999, Math.floor(Number(input.number) || 1)));
+  const safeName = input.name.trim().slice(0, SCHEMA_LIMITS.CHANNEL_NAME_MAX) || `Canal ${safeNumber}`;
+  const safeStream = input.streamUrl.trim().slice(0, SCHEMA_LIMITS.STREAM_URL_MAX);
+  if (!SCHEMA_LIMITS.STREAM_URL_REGEX.test(safeStream)) {
+    throw new Error('La URL del stream debe comenzar con http:// o https://');
+  }
+  const rawArt = input.artworkUrl.trim().slice(0, SCHEMA_LIMITS.ARTWORK_URL_MAX);
+  const safeArtwork = rawArt === '' || /^(\/|https?:\/\/).+/.test(rawArt) ? rawArt : '';
+
+  return {
+    number: safeNumber,
+    name: safeName,
+    category: input.category,
+    streamUrl: safeStream,
+    quality: input.quality,
+    artworkUrl: safeArtwork,
+    currentProgram:
+      input.currentProgram.trim().slice(0, SCHEMA_LIMITS.PROGRAM_MAX) || 'Transmisión en Vivo',
+    nextProgram: input.nextProgram.trim().slice(0, SCHEMA_LIMITS.PROGRAM_MAX),
+    programSchedule: input.programSchedule.trim().slice(0, SCHEMA_LIMITS.SCHEDULE_MAX) || 'En Vivo',
+    minPlan: input.minPlan,
+    isActive: Boolean(input.isActive),
+  };
+}
+
+export async function createChannel(input: ChannelInput, customId?: string): Promise<string> {
+  const id = sanitizeId(customId || `ch_${input.number}_${input.name}`);
+  const path = `channels/${id}`;
+  const payload = normalizeChannelPayload(input);
+  try {
+    await setDoc(doc(db, 'channels', id), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateChannel(channelId: string, input: ChannelInput): Promise<void> {
+  const path = `channels/${channelId}`;
+  const payload = normalizeChannelPayload(input);
+  try {
+    await updateDoc(doc(db, 'channels', channelId), {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeChannel(channelId: string): Promise<void> {
+  const path = `channels/${channelId}`;
+  try {
+    await deleteDoc(doc(db, 'channels', channelId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ------------------------------------------------------------------
+// VOD Movies (Firestore)
+// ------------------------------------------------------------------
+export interface MovieInput {
+  title: string;
+  genre: MovieGenre;
+  year: number;
+  durationMin: number;
+  synopsis: string;
+  streamUrl: string;
+  posterUrl: string;
+  quality: VideoQuality;
+  minPlan: PlanTier;
+  isActive: boolean;
+}
+
+function normalizeMoviePayload(input: MovieInput) {
+  const safeTitle = input.title.trim().slice(0, 80) || 'Película Sin Título';
+  const safeStream = input.streamUrl.trim().slice(0, SCHEMA_LIMITS.STREAM_URL_MAX);
+  if (!SCHEMA_LIMITS.STREAM_URL_REGEX.test(safeStream)) {
+    throw new Error('La URL de la película debe comenzar con http:// o https://');
+  }
+  const rawPoster = input.posterUrl.trim().slice(0, SCHEMA_LIMITS.ARTWORK_URL_MAX);
+  const safePoster = rawPoster === '' || /^(\/|https?:\/\/).+/.test(rawPoster) ? rawPoster : '';
+
+  return {
+    title: safeTitle,
+    genre: input.genre,
+    year: Math.max(1900, Math.min(2100, Math.floor(Number(input.year) || 2025))),
+    durationMin: Math.max(1, Math.min(600, Math.floor(Number(input.durationMin) || 90))),
+    synopsis: input.synopsis.trim().slice(0, 360) || 'Disponible en streaming para clientes Majaguas.net16.',
+    streamUrl: safeStream,
+    posterUrl: safePoster,
+    quality: input.quality,
+    minPlan: input.minPlan,
+    isActive: Boolean(input.isActive),
+  };
+}
+
+export function subscribeMovies(
+  isAdminView: boolean,
+  onData: (movies: Movie[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'movies';
+  const q = isAdminView
+    ? query(collection(db, path), limit(100))
+    : query(collection(db, path), where('isActive', '==', true), limit(100));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: Movie[] = snapshot.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            title: String(data.title || ''),
+            genre: (data.genre as MovieGenre) || 'Accion',
+            year: Number(data.year || 2025),
+            durationMin: Number(data.durationMin || 90),
+            synopsis: String(data.synopsis || ''),
+            streamUrl: String(data.streamUrl || ''),
+            posterUrl: String(data.posterUrl || ''),
+            quality: (data.quality as VideoQuality) || 'HD',
+            minPlan: (data.minPlan as PlanTier) || 'Basico',
+            isActive: Boolean(data.isActive),
+          };
+        })
+        .sort((a, b) => b.year - a.year || a.title.localeCompare(b.title));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function createMovie(input: MovieInput, customId?: string): Promise<string> {
+  const id = sanitizeId(customId || `mov_${input.title}_${Date.now().toString(36)}`);
+  const path = `movies/${id}`;
+  const payload = normalizeMoviePayload(input);
+  try {
+    await setDoc(doc(db, 'movies', id), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateMovie(movieId: string, input: MovieInput): Promise<void> {
+  const path = `movies/${movieId}`;
+  const payload = normalizeMoviePayload(input);
+  try {
+    await updateDoc(doc(db, 'movies', movieId), {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeMovie(movieId: string): Promise<void> {
+  const path = `movies/${movieId}`;
+  try {
+    await deleteDoc(doc(db, 'movies', movieId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function listSubscribersAdmin(): Promise<Subscriber[]> {
+  const path = 'subscribers';
+  const statusOrder: Record<SubscriberStatus, number> = {
+    pending: 0,
+    active: 1,
+    suspended: 2,
+    expired: 3,
+  };
+  try {
+    const q = query(collection(db, path), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          username: String(data.username || ''),
+          authEmail: String(data.authEmail || ''),
+          authUid: String(data.authUid || ''),
+          fullName: String(data.fullName || ''),
+          contractCode: String(data.contractCode || ''),
+          plan: (data.plan as PlanTier) || 'Basico',
+          maxScreens: Number(data.maxScreens || 1),
+          status: (data.status as SubscriberStatus) || 'pending',
+          expiresAt: String(data.expiresAt || ''),
+          authProvisioned: Boolean(data.authProvisioned),
+          createdBy: String(data.createdBy || ''),
+        };
+      })
+      .sort((a, b) => statusOrder[a.status] - statusOrder[b.status] || a.fullName.localeCompare(b.fullName));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export interface SubscriberInput {
+  username: string;
+  fullName: string;
+  contractCode: string;
+  plan: PlanTier;
+  maxScreens: number;
+  status: SubscriberStatus;
+  expiresAt: string;
+  authUid?: string;
+  authProvisioned?: boolean;
+}
+
+export async function createSubscriberRecord(input: SubscriberInput): Promise<Subscriber> {
+  const adminUid = auth.currentUser?.uid;
+  if (!adminUid) {
+    throw new Error('Debes iniciar sesión como administrador.');
+  }
+
+  const cleanUsername = input.username
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '')
+    .slice(0, SCHEMA_LIMITS.USERNAME_MAX);
+  if (cleanUsername.length < SCHEMA_LIMITS.USERNAME_MIN) {
+    throw new Error('El usuario debe tener al menos 3 caracteres válidos.');
+  }
+
+  const cleanName = input.fullName.trim().slice(0, SCHEMA_LIMITS.FULL_NAME_MAX);
+  if (cleanName.length < SCHEMA_LIMITS.FULL_NAME_MIN) {
+    throw new Error('Ingresa el nombre completo del cliente.');
+  }
+
+  const cleanContract = input.contractCode
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, SCHEMA_LIMITS.CONTRACT_MAX);
+  if (cleanContract.length < SCHEMA_LIMITS.CONTRACT_MIN) {
+    throw new Error('El código de contrato debe tener al menos 3 caracteres.');
+  }
+
+  const cleanExpires = SCHEMA_LIMITS.DATE_REGEX.test(input.expiresAt)
+    ? input.expiresAt
+    : new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+
+  const authEmail = usernameToAuthEmail(cleanUsername);
+  const id = sanitizeId(`sub_${cleanUsername}_${Date.now().toString(36)}`);
+  const path = `subscribers/${id}`;
+  const maxScreens = Math.max(1, Math.min(5, Math.floor(Number(input.maxScreens) || 2)));
+
+  const docData = {
+    username: cleanUsername,
+    authEmail,
+    authUid: (input.authUid || '').slice(0, 128),
+    fullName: cleanName,
+    contractCode: cleanContract,
+    plan: input.plan,
+    maxScreens,
+    status: input.status,
+    expiresAt: cleanExpires,
+    authProvisioned: Boolean(input.authProvisioned),
+    createdBy: adminUid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'subscribers', id), docData);
+    return {
+      id,
+      username: cleanUsername,
+      authEmail,
+      authUid: docData.authUid,
+      fullName: cleanName,
+      contractCode: cleanContract,
+      plan: input.plan,
+      maxScreens,
+      status: input.status,
+      expiresAt: cleanExpires,
+      authProvisioned: docData.authProvisioned,
+      createdBy: adminUid,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateSubscriberRecord(
+  subscriberId: string,
+  updates: Partial<Omit<Subscriber, 'id' | 'createdBy'>>
+): Promise<void> {
+  const path = `subscribers/${subscriberId}`;
+  const safeUpdates: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+
+  if (updates.username !== undefined) {
+    const clean = updates.username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 40);
+    safeUpdates.username = clean;
+    safeUpdates.authEmail = usernameToAuthEmail(clean);
+  }
+  if (updates.fullName !== undefined) {
+    safeUpdates.fullName = updates.fullName.trim().slice(0, 80);
+  }
+  if (updates.contractCode !== undefined) {
+    safeUpdates.contractCode = updates.contractCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
+  }
+  if (updates.plan !== undefined) safeUpdates.plan = updates.plan;
+  if (updates.maxScreens !== undefined) {
+    safeUpdates.maxScreens = Math.max(1, Math.min(5, Math.floor(Number(updates.maxScreens) || 1)));
+  }
+  if (updates.status !== undefined) safeUpdates.status = updates.status;
+  if (updates.expiresAt !== undefined && SCHEMA_LIMITS.DATE_REGEX.test(updates.expiresAt)) {
+    safeUpdates.expiresAt = updates.expiresAt;
+  }
+  if (updates.authUid !== undefined) safeUpdates.authUid = updates.authUid.slice(0, 128);
+  if (updates.authProvisioned !== undefined) safeUpdates.authProvisioned = Boolean(updates.authProvisioned);
+
+  try {
+    await updateDoc(doc(db, 'subscribers', subscriberId), safeUpdates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeSubscriberRecord(subscriberId: string): Promise<void> {
+  const path = `subscribers/${subscriberId}`;
+  try {
+    await deleteDoc(doc(db, 'subscribers', subscriberId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ------------------------------------------------------------------
+// Favorites & Watch History (Firestore for verified users + localStorage fallback)
+// ------------------------------------------------------------------
+export function readLocalFavorites(): string[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_FAVS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeLocalFavorites(ids: string[]): void {
+  try {
+    localStorage.setItem(LOCAL_FAVS_KEY, JSON.stringify(ids.slice(0, 100)));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function readLocalHistory(): WatchHistoryItem[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 12) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeLocalHistory(items: WatchHistoryItem[]): void {
+  try {
+    localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(items.slice(0, 12)));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export async function fetchUserFavorites(uid: string): Promise<string[]> {
+  const path = `users/${uid}/favorites`;
+  try {
+    const q = query(collection(db, 'users', uid, 'favorites'), where('userId', '==', uid), limit(60));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.id);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function toggleUserFavorite(
+  uid: string,
+  channel: Channel,
+  currentlyFavorite: boolean,
+  canWriteFirestore: boolean
+): Promise<void> {
+  if (!canWriteFirestore) return;
+  const safeId = sanitizeId(channel.id);
+  const path = `users/${uid}/favorites/${safeId}`;
+  try {
+    if (currentlyFavorite) {
+      await deleteDoc(doc(db, 'users', uid, 'favorites', safeId));
+    } else {
+      await setDoc(doc(db, 'users', uid, 'favorites', safeId), {
+        userId: uid,
+        channelId: safeId,
+        channelName: channel.name.slice(0, SCHEMA_LIMITS.CHANNEL_NAME_MAX),
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function recordWatchHistory(
+  uid: string,
+  channel: Channel,
+  canWriteFirestore: boolean
+): Promise<void> {
+  if (!canWriteFirestore) return;
+  const safeId = sanitizeId(channel.id);
+  const path = `users/${uid}/watchHistory/${safeId}`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'watchHistory', safeId), {
+      userId: uid,
+      channelId: safeId,
+      channelName: channel.name.slice(0, SCHEMA_LIMITS.CHANNEL_NAME_MAX),
+      channelNumber: Math.max(1, Math.min(9999, Math.floor(channel.number))),
+      watchedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
