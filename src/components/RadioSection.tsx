@@ -210,7 +210,7 @@ export const RadioSection: React.FC<RadioSectionProps> = ({ stations }) => {
                   ·
                 </span>
                 <span className="text-xs font-medium text-amber-200">
-                  Radio Local de Portuguesa y Música Llanera
+                  Radio Local de Portuguesa y Nacionales de Venezuela
                 </span>
               </div>
 
@@ -333,7 +333,7 @@ export const RadioSection: React.FC<RadioSectionProps> = ({ stations }) => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-lg font-bold text-white">
-            Emisoras de Portuguesa y el Llano ({filteredStations.length})
+            Emisoras de Portuguesa y Nacionales de Venezuela ({filteredStations.length})
           </h2>
           <p className="text-xs text-slate-400">
             Selecciona cualquier estación con el control remoto para sintonizar al instante.

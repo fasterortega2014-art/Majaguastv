@@ -116,11 +116,16 @@ export const RadioAdminTab: React.FC<RadioAdminTabProps> = ({
     }
   };
 
-  const handleSeedPortuguesa = async () => {
+  const missingDefaultStations = DEFAULT_RADIO_STATIONS.filter(
+    (st) => !radios.some((existing) => existing.id === st.id || existing.streamUrl === st.streamUrl)
+  );
+
+  const handleSeedStations = async () => {
     onBanner(null);
     setSeeding(true);
     try {
-      for (const st of DEFAULT_RADIO_STATIONS) {
+      const toImport = usingFirestoreRadios ? missingDefaultStations : DEFAULT_RADIO_STATIONS;
+      for (const st of toImport) {
         await createRadioStation(
           {
             name: st.name,
@@ -138,7 +143,9 @@ export const RadioAdminTab: React.FC<RadioAdminTabProps> = ({
       }
       onBanner({
         type: 'success',
-        text: `Se guardaron ${DEFAULT_RADIO_STATIONS.length} emisoras de Portuguesa y Música Llanera en Firestore.`,
+        text: usingFirestoreRadios
+          ? `Se agregaron ${toImport.length} emisoras nacionales nuevas a la sección Radio FM.`
+          : `Se guardaron ${toImport.length} emisoras de Portuguesa, Música Llanera y Nacionales de Venezuela.`,
       });
     } catch (err) {
       onBanner({
@@ -206,10 +213,10 @@ export const RadioAdminTab: React.FC<RadioAdminTabProps> = ({
           <div>
             <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
               <Radio className="w-5 h-5 text-[#85E62E]" />
-              {editing ? 'Editar Emisora de Radio' : 'Agregar Emisora Local o Llanera'}
+              {editing ? 'Editar Emisora de Radio' : 'Agregar Emisora Local o Nacional'}
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
-              Añade emisoras de Portuguesa, Las Majaguas, Agua Blanca, Acarigua, Guanare o música llanera en vivo.
+              Añade emisoras de Portuguesa, música llanera o cadenas nacionales de Venezuela en vivo.
             </p>
           </div>
           {editing && (
@@ -378,18 +385,22 @@ export const RadioAdminTab: React.FC<RadioAdminTabProps> = ({
             <p className="text-xs text-slate-400">
               {usingFirestoreRadios
                 ? 'Sincronizadas en tiempo real con todos los televisores.'
-                : 'Mostrando emisoras predeterminadas de Portuguesa y Música Llanera.'}
+                : 'Mostrando emisoras de Portuguesa, Música Llanera y Nacionales de Venezuela.'}
             </p>
           </div>
-          {!usingFirestoreRadios && (
+          {(!usingFirestoreRadios || missingDefaultStations.length > 0) && (
             <button
               type="button"
               disabled={seeding}
-              onClick={handleSeedPortuguesa}
+              onClick={handleSeedStations}
               className="tv-focus inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#120D03] text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               <Database className="w-3.5 h-3.5" />
-              {seeding ? 'Importando...' : 'Guardar Emisoras de Portuguesa en la Nube'}
+              {seeding
+                ? 'Importando...'
+                : usingFirestoreRadios
+                  ? `Agregar Emisoras Nacionales (+${missingDefaultStations.length})`
+                  : `Guardar Paquete Completo (${DEFAULT_RADIO_STATIONS.length})`}
             </button>
           )}
         </div>

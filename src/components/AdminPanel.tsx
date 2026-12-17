@@ -11,10 +11,8 @@ import {
   AlertCircle,
   PauseCircle,
   PlayCircle,
-  ExternalLink,
   X,
   Database,
-  Settings,
   Film,
   RefreshCw,
   Megaphone,
@@ -59,8 +57,6 @@ import {
 } from '../lib/tvService';
 import {
   provisionSubscriberAuthAccount,
-  FIREBASE_PROJECT_ID,
-  CLIENT_AUTH_DOMAIN,
   usernameToAuthEmail,
 } from '../lib/firebase';
 import {
@@ -95,7 +91,7 @@ interface AdminPanelProps {
   events: CommunityEvent[];
 }
 
-type AdminTab = 'subscribers' | 'channels' | 'events' | 'movies' | 'radios' | 'broadcasts' | 'setup';
+type AdminTab = 'subscribers' | 'channels' | 'events' | 'movies' | 'radios' | 'broadcasts';
 
 const ARTWORK_PRESETS = [
   { label: 'Horizonte del Llano (Predeterminado)', value: '' },
@@ -885,7 +881,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const activeSubscribersCount = subscribers.filter((s) => s.status === 'active').length;
   const activeChannelsCount = channels.filter((c) => c.isActive).length;
   const activeMoviesCount = movies.filter((m) => m.isActive).length;
-  const consoleAuthUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/providers`;
 
   return (
     <div className="space-y-8">
@@ -1097,18 +1092,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         >
           <Megaphone className="w-4 h-4" />
           Avisos y Publicidad
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('setup')}
-          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'setup'
-              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
-              : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          <Settings className="w-4 h-4" />
-          Configuración Smart TV
         </button>
       </div>
 
@@ -1617,61 +1600,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* TAB 4C: COMMUNITY LIVE EVENTS (YOUTUBE, FACEBOOK, TIKTOK, HLS) */}
       {activeTab === 'events' && (
         <EventsAdminTab events={events} onBanner={setBanner} />
-      )}
-
-      {/* TAB 5: SETUP INSTRUCTIONS FOR ISP OWNER */}
-      {activeTab === 'setup' && (
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="rounded-xl bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 p-6 space-y-4">
-            <h2 className="font-display text-lg font-semibold text-white">
-              Activar Acceso con Usuario y Contraseña
-            </h2>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              Para que los clientes que crees en este panel puedan iniciar sesión directamente desde sus
-              Smart TV usando su usuario (convertido automáticamente a{' '}
-              <span className="font-mono text-white">usuario@{CLIENT_AUTH_DOMAIN}</span>) y contraseña,
-              habilita el proveedor Correo/Contraseña una sola vez en Firebase Console:
-            </p>
-            <ol className="list-decimal list-inside space-y-2 text-sm text-slate-300">
-              <li>Abre la pestaña Sign-in method de Firebase Authentication en tu proyecto.</li>
-              <li>Haz clic en Correo electrónico / Contraseña (Email/Password) y activa el interruptor.</li>
-              <li>Guarda los cambios. Desde ese instante, cada cliente nuevo quedará habilitado al instante.</li>
-            </ol>
-            <a
-              href={consoleAuthUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="tv-focus inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#071104] text-sm font-semibold transition-colors"
-            >
-              Abrir Firebase Authentication
-              <ExternalLink className="w-4 h-4" />
-            </a>
-          </div>
-
-          <div className="rounded-xl bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 p-6 space-y-4">
-            <h2 className="font-display text-lg font-semibold text-white">
-              Despliegue en Smart TV y Señales HLS
-            </h2>
-            <div className="space-y-3 text-sm text-slate-300 leading-relaxed">
-              <p>
-                <strong className="text-white">Streams compatibles:</strong> Añade enlaces{' '}
-                <span className="font-mono text-white">.m3u8</span> (HLS) o{' '}
-                <span className="font-mono text-white">.mp4</span> desde tu servidor de cabecera IPTV
-                (Flussonic, Xtream, Nimble o Nginx-RTMP) con cabeceras CORS habilitadas y HTTPS.
-              </p>
-              <p>
-                <strong className="text-white">Control Remoto Smart TV:</strong> La interfaz soporta
-                navegación completa por flechas direccionales, tecla Enter, teclado numérico 0–9 para cambio
-                directo de canal, tecla F para pantalla completa y teclado virtual en pantalla.
-              </p>
-              <p>
-                <strong className="text-white">Control de morosidad:</strong> Al cambiar el estado de un
-                cliente a <em>Suspendido</em> o <em>Vencido</em> en este panel, su acceso a los canales queda
-                restringido automáticamente en su Smart TV.
-              </p>
-            </div>
-          </div>
-        </section>
       )}
 
       {/* MODAL: CREATE / EDIT SUBSCRIBER */}
