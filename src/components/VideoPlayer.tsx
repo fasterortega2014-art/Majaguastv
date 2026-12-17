@@ -14,12 +14,20 @@ import {
   Radio,
   ListVideo,
   Volume2,
+  Gauge,
 } from 'lucide-react';
 import type { Channel, PlanTier } from '../types/tv';
 import { PLAN_RANK } from '../types/tv';
 import { BRAND_LOGO_PATH, getChannelLlaneroScene } from '../lib/defaultChannels';
 import { isSocialLiveUrl } from '../lib/liveEmbeds';
 import { SocialLiveStage } from './SocialLiveStage';
+import {
+  QUALITY_PROFILES,
+  applyQualityCapToHls,
+  buildOptimizedHlsConfig,
+  cycleQualityMode,
+  useQualityMode,
+} from '../lib/bandwidthManager';
 
 interface VideoPlayerProps {
   channel: Channel | null;
@@ -58,6 +66,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [streamState, setStreamState] = useState<'loading' | 'playing' | 'error'>('loading');
   const [errorReason, setErrorReason] = useState<string>('');
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [qualityMode, setQualityMode] = useQualityMode();
+  const qualityModeRef = useRef(qualityMode);
+  qualityModeRef.current = qualityMode;
 
   const isLocked = channel ? PLAN_RANK[viewerPlan] < PLAN_RANK[channel.minPlan] : false;
   const isSocialChannel = channel ? isSocialLiveUrl(channel.streamUrl) : false;
@@ -125,16 +136,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     };
 
     if (isHlsUrl && Hls.isSupported()) {
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-        maxBufferLength: 20,
-      });
+      const hls = new Hls(buildOptimizedHlsConfig(qualityModeRef.current, 'live'));
       hlsRef.current = hls;
       hls.loadSource(url);
       hls.attachMedia(video);
 
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        applyQualityCapToHls(hls, qualityModeRef.current);
         tryAutoplay();
       });
 
@@ -169,6 +177,37 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     return cleanup;
   }, [channel?.id, channel?.streamUrl, isLocked, isSocialChannel, reloadNonce]);
+
+  // Apply quality mode cap smoothly without reloading the active channel
+  useEffect(() => {
+    applyQualityCapToHls(hlsRef.current, qualityMode);
+  }, [qualityMode]);
+
+  // Stop downloading video segments when app/screen is hidden to avoid silent megabyte drain
+  useEffect(() => {
+    let pausedByVisibility = false;
+    const onVisibility = () => {
+      const video = videoRef.current;
+      const hls = hlsRef.current;
+      if (!video || isLocked || isSocialChannel) return;
+
+      if (document.visibilityState === 'hidden') {
+        if (!video.paused) {
+          pausedByVisibility = true;
+          video.pause();
+        }
+        hls?.stopLoad();
+      } else if (document.visibilityState === 'visible') {
+        hls?.startLoad();
+        if (pausedByVisibility) {
+          pausedByVisibility = false;
+          video.play().then(() => setIsPlaying(true)).catch(() => {});
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [isLocked, isSocialChannel]);
 
   // Automatically unmute on first TV remote keypress or click if browser policy started muted
   useEffect(() => {
@@ -484,6 +523,27 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              {!isLocked && !isSocialChannel && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setQualityMode(cycleQualityMode(qualityMode));
+                    onUserActivity?.();
+                  }}
+                  title={`Modo de consumo: ${QUALITY_PROFILES[qualityMode].label} (${QUALITY_PROFILES[qualityMode].approxUsage})`}
+                  aria-label="Cambiar modo de calidad y ahorro de datos"
+                  className={`tv-focus h-10 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                    qualityMode === 'eco'
+                      ? 'bg-[#6BBF1A]/20 border-[#6BBF1A] text-[#85E62E]'
+                      : 'bg-white/12 border-transparent text-white hover:bg-white/22'
+                  }`}
+                >
+                  <Gauge className="w-4 h-4" />
+                  <span>{QUALITY_PROFILES[qualityMode].shortLabel}</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={(e) => {

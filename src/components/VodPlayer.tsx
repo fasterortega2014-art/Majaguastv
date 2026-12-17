@@ -15,6 +15,7 @@ import {
   X,
   Subtitles,
   Languages,
+  Gauge,
 } from 'lucide-react';
 import type { Movie, PlanTier } from '../types/tv';
 import { PLAN_RANK } from '../types/tv';
@@ -29,6 +30,13 @@ import {
   type SubtitleCue,
   type SubtitleSize,
 } from '../lib/subtitles';
+import {
+  QUALITY_PROFILES,
+  applyQualityCapToHls,
+  buildOptimizedHlsConfig,
+  cycleQualityMode,
+  useQualityMode,
+} from '../lib/bandwidthManager';
 
 interface VodPlayerProps {
   movie: Movie;
@@ -72,6 +80,9 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
   const [streamState, setStreamState] = useState<'loading' | 'playing' | 'error'>('loading');
   const [reloadNonce, setReloadNonce] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [qualityMode, setQualityMode] = useQualityMode();
+  const qualityModeRef = useRef(qualityMode);
+  qualityModeRef.current = qualityMode;
 
   // Spanish Subtitles State
   const [ccEnabled, setCcEnabled] = useState(true);
@@ -289,15 +300,17 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
 
     if (isHlsUrl && Hls.isSupported()) {
       const hls = new Hls({
-        enableWorker: true,
-        maxBufferLength: 30,
+        ...buildOptimizedHlsConfig(qualityModeRef.current, 'vod'),
         renderTextTracksNatively: true,
       });
       hlsRef.current = hls;
       hls.loadSource(url);
       hls.attachMedia(video);
 
-      hls.on(Hls.Events.MANIFEST_PARSED, () => tryAutoplay());
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        applyQualityCapToHls(hls, qualityModeRef.current);
+        tryAutoplay();
+      });
       hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_evt, data) => {
         const tracks = data.subtitleTracks || hls.subtitleTracks || [];
         const mapped: EmbeddedTrackInfo[] = tracks.map((t, idx) => ({
@@ -351,6 +364,31 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [movie.id, movie.streamUrl, isLocked, reloadNonce]);
+
+  // Apply adaptive quality cap seamlessly when user switches mode
+  useEffect(() => {
+    applyQualityCapToHls(hlsRef.current, qualityMode);
+  }, [qualityMode]);
+
+  // Stop background segment downloads if tab/screen is hidden
+  useEffect(() => {
+    const onVisibility = () => {
+      const video = videoRef.current;
+      const hls = hlsRef.current;
+      if (!video || isLocked) return;
+      if (document.visibilityState === 'hidden') {
+        if (!video.paused) {
+          video.pause();
+          setIsPlaying(false);
+        }
+        hls?.stopLoad();
+      } else if (document.visibilityState === 'visible') {
+        hls?.startLoad();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [isLocked]);
 
   // 4. Bind selected embedded track cuechange listener so cues render in our unified Spanish TV overlay
   useEffect(() => {
@@ -917,6 +955,24 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
             <div className="flex items-center gap-2">
               {!isLocked && (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQualityMode(cycleQualityMode(qualityMode));
+                      scheduleControlsHide();
+                    }}
+                    title={`Modo de consumo: ${QUALITY_PROFILES[qualityMode].label} (${QUALITY_PROFILES[qualityMode].approxUsage})`}
+                    aria-label="Cambiar modo de calidad y ahorro de datos"
+                    className={`tv-focus h-10 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                      qualityMode === 'eco'
+                        ? 'bg-[#6BBF1A]/20 border border-[#6BBF1A] text-[#85E62E]'
+                        : 'bg-white/10 hover:bg-white/20 text-white'
+                    }`}
+                  >
+                    <Gauge className="w-4 h-4" />
+                    <span className="hidden sm:inline">{QUALITY_PROFILES[qualityMode].shortLabel}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {

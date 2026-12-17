@@ -13,6 +13,11 @@ import {
 } from 'lucide-react';
 import { resolveLiveStream } from '../lib/liveEmbeds';
 import { ARTWORK_ASSETS, BRAND_LOGO_PATH } from '../lib/defaultChannels';
+import {
+  applyQualityCapToHls,
+  buildOptimizedHlsConfig,
+  useQualityMode,
+} from '../lib/bandwidthManager';
 
 interface SocialLiveStageProps {
   streamUrl: string;
@@ -52,6 +57,10 @@ export const SocialLiveStage: React.FC<SocialLiveStageProps> = ({
 }) => {
   const resolved = useMemo(() => resolveLiveStream(streamUrl), [streamUrl]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const [qualityMode] = useQualityMode();
+  const qualityModeRef = useRef(qualityMode);
+  qualityModeRef.current = qualityMode;
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [videoError, setVideoError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState<number>(0);
@@ -177,14 +186,14 @@ export const SocialLiveStage: React.FC<SocialLiveStageProps> = ({
     };
 
     if (isHls && Hls.isSupported()) {
-      hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-        backBufferLength: 30,
-      });
+      hls = new Hls(buildOptimizedHlsConfig(qualityModeRef.current, 'live'));
+      hlsRef.current = hls;
       hls.loadSource(activeHlsSource);
       hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, startPlay);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        applyQualityCapToHls(hls, qualityModeRef.current);
+        startPlay();
+      });
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (data.fatal) {
           if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
@@ -203,13 +212,32 @@ export const SocialLiveStage: React.FC<SocialLiveStageProps> = ({
       video.addEventListener('canplay', startPlay, { once: true });
     }
 
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        video.pause();
+        hls?.stopLoad();
+      } else if (document.visibilityState === 'visible') {
+        hls?.startLoad();
+        video.play().catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     return () => {
-      if (hls) hls.destroy();
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (hls) {
+        hls.destroy();
+        hlsRef.current = null;
+      }
       video.pause();
       video.removeAttribute('src');
       video.load();
     };
   }, [activeHlsSource, resolved.mode, reloadKey]);
+
+  useEffect(() => {
+    applyQualityCapToHls(hlsRef.current, qualityMode);
+  }, [qualityMode]);
 
   const handleUnmute = () => {
     const video = videoRef.current;

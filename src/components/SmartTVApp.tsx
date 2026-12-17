@@ -13,6 +13,7 @@ import {
   ListVideo,
   RotateCcw,
   CalendarClock,
+  Gauge,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -39,6 +40,11 @@ import { CommunityEventsSection } from './CommunityEventsSection';
 import { LiveBroadcastOverlay } from './LiveBroadcastOverlay';
 import { PWAInstallButton } from './PWAInstallButton';
 import { focusFirstInteractiveElement } from '../hooks/useGlobalSpatialNavigation';
+import {
+  QUALITY_MODE_ORDER,
+  QUALITY_PROFILES,
+  useQualityMode,
+} from '../lib/bandwidthManager';
 
 type NavSection = 'live' | 'events' | 'movies' | 'radio' | 'epg' | 'favorites' | 'account' | 'admin';
 
@@ -108,6 +114,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const [logoError, setLogoError] = useState(false);
   const [renewalDismissed, setRenewalDismissed] = useState(false);
   const [clockTick, setClockTick] = useState<number>(() => Date.now());
+  const [qualityMode, setQualityMode] = useQualityMode();
 
   // Fullscreen Live TV HUD & Translucent Quick-Zap Drawer state
   const [hudVisible, setHudVisible] = useState<boolean>(true);
@@ -1061,6 +1068,8 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                             <img
                               src={mov.posterUrl}
                               alt={mov.title}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
                             />
@@ -1333,6 +1342,49 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                     <p className="font-mono tabular-nums text-sm font-semibold text-white mt-1">
                       {session.expiresAt}
                     </p>
+                  </div>
+                </div>
+
+                <div className="p-6 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Gauge className="w-4 h-4 text-[#85E62E]" />
+                    <h2 className="font-display text-sm font-semibold text-white">
+                      Calidad de Video y Ahorro de Megas
+                    </h2>
+                  </div>
+                  <p className="text-xs text-slate-300/85">
+                    Ajusta el consumo de internet en este dispositivo sin perder nitidez. Por defecto usamos{' '}
+                    <strong className="text-white">HD Óptimo 720p</strong> para ahorrar hasta 50% de megas.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                    {QUALITY_MODE_ORDER.map((modeId) => {
+                      const profile = QUALITY_PROFILES[modeId];
+                      const active = qualityMode === modeId;
+                      return (
+                        <button
+                          key={modeId}
+                          type="button"
+                          onClick={() => setQualityMode(modeId)}
+                          className={`tv-focus rounded-xl p-3.5 text-left border transition-colors cursor-pointer space-y-1 ${
+                            active
+                              ? 'bg-[#6BBF1A]/18 border-[#85E62E] text-white'
+                              : 'bg-[#091511]/80 border-amber-200/14 text-slate-200 hover:border-amber-300/35'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display text-sm font-semibold text-white">
+                              {profile.label}
+                            </span>
+                            <span className="font-mono text-[11px] text-[#85E62E] shrink-0">
+                              {profile.approxUsage}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300/85 leading-relaxed">
+                            {profile.description}
+                          </p>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
