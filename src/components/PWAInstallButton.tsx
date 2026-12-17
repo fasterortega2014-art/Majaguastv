@@ -18,6 +18,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
     return (
       <button
         type="button"
+        data-tv-focusable="true"
         onClick={() => void install()}
         className={`tv-focus inline-flex items-center gap-2 rounded-lg bg-[#6BBF1A]/18 hover:bg-[#6BBF1A]/28 border border-[#85E62E]/40 font-medium text-[#B7F86E] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           compact ? 'h-9 px-3 text-xs' : 'h-10 px-4 text-sm'
@@ -34,6 +35,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
       <>
         <button
           type="button"
+          data-tv-focusable="true"
           onClick={() => setShowIOSGuide(true)}
           className={`tv-focus inline-flex items-center gap-2 rounded-lg bg-white/8 hover:bg-amber-400/15 border border-amber-200/20 font-medium text-amber-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             compact ? 'h-9 px-3 text-xs' : 'h-10 px-4 text-sm'

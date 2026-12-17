@@ -33,10 +33,23 @@
 }
 
 /* Smart TV 10-foot high-visibility focus ring (Savanna Emerald + Golden Glow) */
+.tv-focus {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.tv-focus:focus,
 .tv-focus:focus-visible {
-  outline: 2px solid #85e62e;
+  outline: 3px solid #85e62e;
   outline-offset: 2px;
-  box-shadow: 0 0 0 4px rgba(133, 230, 46, 0.28);
+  box-shadow: 0 0 0 5px rgba(133, 230, 46, 0.32), 0 0 24px rgba(251, 191, 36, 0.22);
+}
+
+button.tv-focus:focus,
+button.tv-focus:focus-visible {
+  transform: scale(1.02);
 }
 
 .tabular-nums {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Eye,
   EyeOff,
@@ -28,6 +28,7 @@ interface LoginScreenProps {
 
 type AuthMode = 'login' | 'register';
 type ActiveField = 'username' | 'firstName' | 'lastName' | 'password' | 'confirmPassword';
+type NavDirection = 'up' | 'down' | 'left' | 'right';
 
 const TV_KEY_ROWS = [
   ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
@@ -35,6 +36,74 @@ const TV_KEY_ROWS = [
   ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', '.'],
   ['z', 'x', 'c', 'v', 'b', 'n', 'm', ' ', '-', '@'],
 ];
+
+function isElementVisible(el: HTMLElement): boolean {
+  if (el.hasAttribute('disabled') || el.getAttribute('aria-hidden') === 'true') return false;
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  const style = window.getComputedStyle(el);
+  return style.visibility !== 'hidden' && style.display !== 'none';
+}
+
+function findNextSpatialTarget(
+  current: HTMLElement,
+  candidates: HTMLElement[],
+  direction: NavDirection
+): HTMLElement | null {
+  const curRect = current.getBoundingClientRect();
+  const curCx = curRect.left + curRect.width / 2;
+  const curCy = curRect.top + curRect.height / 2;
+
+  let bestEl: HTMLElement | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  for (const el of candidates) {
+    if (el === current) continue;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+
+    const dx = cx - curCx;
+    const dy = cy - curCy;
+
+    let primaryDist = 0;
+    let secondaryDist = 0;
+    let overlapsCrossAxis = false;
+
+    if (direction === 'down') {
+      if (cy <= curCy + 4) continue;
+      primaryDist = Math.max(0, rect.top - curRect.bottom) + dy * 0.35;
+      secondaryDist = Math.abs(dx);
+      overlapsCrossAxis = rect.left < curRect.right && rect.right > curRect.left;
+    } else if (direction === 'up') {
+      if (cy >= curCy - 4) continue;
+      primaryDist = Math.max(0, curRect.top - rect.bottom) + Math.abs(dy) * 0.35;
+      secondaryDist = Math.abs(dx);
+      overlapsCrossAxis = rect.left < curRect.right && rect.right > curRect.left;
+    } else if (direction === 'right') {
+      if (cx <= curCx + 4) continue;
+      primaryDist = Math.max(0, rect.left - curRect.right) + dx * 0.35;
+      secondaryDist = Math.abs(dy);
+      overlapsCrossAxis = rect.top < curRect.bottom && rect.bottom > curRect.top;
+    } else {
+      if (cx >= curCx - 4) continue;
+      primaryDist = Math.max(0, curRect.left - rect.right) + Math.abs(dx) * 0.35;
+      secondaryDist = Math.abs(dy);
+      overlapsCrossAxis = rect.top < curRect.bottom && rect.bottom > curRect.top;
+    }
+
+    // Strongly prefer items aligned on the same row (for left/right) or column (for up/down)
+    const crossWeight = overlapsCrossAxis ? 0.65 : 3.2;
+    const score = primaryDist + secondaryDist * crossWeight;
+
+    if (score < bestScore) {
+      bestScore = score;
+      bestEl = el;
+    }
+  }
+
+  return bestEl;
+}
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
   const [mode, setMode] = useState<AuthMode>('login');
@@ -52,9 +121,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
   const [needsEmailProviderSetup, setNeedsEmailProviderSetup] = useState(false);
   const [logoError, setLogoError] = useState(false);
 
+  const screenRef = useRef<HTMLDivElement | null>(null);
+  const usernameInputRef = useRef<HTMLInputElement | null>(null);
+  const loginPasswordInputRef = useRef<HTMLInputElement | null>(null);
+  const firstNameInputRef = useRef<HTMLInputElement | null>(null);
+  const lastNameInputRef = useRef<HTMLInputElement | null>(null);
+  const regPasswordInputRef = useRef<HTMLInputElement | null>(null);
+  const confirmPasswordInputRef = useRef<HTMLInputElement | null>(null);
+  const loginFormRef = useRef<HTMLFormElement | null>(null);
+  const registerFormRef = useRef<HTMLFormElement | null>(null);
+
   const previewUsername = nameToUsername(firstName, lastName);
 
-  const triggerAdminGoogleSignIn = async () => {
+  const focusPrimaryInput = useCallback((targetMode: AuthMode) => {
+    const el = targetMode === 'login' ? usernameInputRef.current : firstNameInputRef.current;
+    if (el) {
+      el.focus({ preventScroll: true });
+    }
+  }, []);
+
+  const triggerAdminGoogleSignIn = useCallback(async () => {
     setErrorMsg(null);
     setNeedsEmailProviderSetup(false);
     setSubmitting(true);
@@ -66,12 +152,31 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
           ? String((err as { code: unknown }).code)
           : '';
       if (code !== 'auth/popup-closed-by-user') {
-        setErrorMsg('No se pudo completar el acceso de administrador. Permite las ventanas emergentes e intenta de nuevo.');
+        setErrorMsg(
+          'No se pudo completar el acceso de administrador. Permite las ventanas emergentes e intenta de nuevo.'
+        );
       }
     } finally {
       setSubmitting(false);
     }
-  };
+  }, []);
+
+  // Auto-focus first input immediately on load (Smart TV ready)
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => focusPrimaryInput('login'));
+    const timer = window.setTimeout(() => {
+      if (
+        document.activeElement === document.body ||
+        document.activeElement === null
+      ) {
+        focusPrimaryInput('login');
+      }
+    }, 120);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [focusPrimaryInput]);
 
   // Discreet admin shortcut: Ctrl+Shift+A or opening /#admin or /?admin=1
   useEffect(() => {
@@ -80,21 +185,126 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
       void triggerAdminGoogleSignIn();
     }
 
-    const onKeyDown = (e: KeyboardEvent) => {
+    const onAdminShortcut = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
         e.preventDefault();
         void triggerAdminGoogleSignIn();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+    window.addEventListener('keydown', onAdminShortcut);
+    return () => window.removeEventListener('keydown', onAdminShortcut);
+  }, [triggerAdminGoogleSignIn]);
+
+  // Full Smart TV Remote D-Pad spatial navigation (ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Enter)
+  useEffect(() => {
+    const onRemoteKeyDown = (e: KeyboardEvent) => {
+      const container = screenRef.current;
+      if (!container) return;
+
+      const key = e.key;
+      const code = e.keyCode;
+
+      let direction: NavDirection | null = null;
+      if (key === 'ArrowUp' || key === 'Up' || code === 38) direction = 'up';
+      else if (key === 'ArrowDown' || key === 'Down' || code === 40) direction = 'down';
+      else if (key === 'ArrowLeft' || key === 'Left' || code === 37) direction = 'left';
+      else if (key === 'ArrowRight' || key === 'Right' || code === 39) direction = 'right';
+
+      const activeEl = document.activeElement as HTMLElement | null;
+
+      // Support Android TV / Fire TV DPAD_CENTER (keyCode 23) and Enter on buttons
+      if (key === 'Enter' || key === 'NumpadEnter' || code === 13 || code === 23) {
+        if (activeEl && container.contains(activeEl)) {
+          if (activeEl.tagName === 'BUTTON' || activeEl.tagName === 'A') {
+            if (code === 23) {
+              e.preventDefault();
+              activeEl.click();
+            }
+            return;
+          }
+          if (activeEl.tagName === 'INPUT') {
+            const inputEl = activeEl as HTMLInputElement;
+            if (inputEl === usernameInputRef.current) {
+              const trimmed = inputEl.value.trim().toLowerCase();
+              if (trimmed === BOOTSTRAPPED_ADMIN_EMAIL || loginPasswordInputRef.current?.value) {
+                e.preventDefault();
+                loginFormRef.current?.requestSubmit();
+              } else {
+                e.preventDefault();
+                loginPasswordInputRef.current?.focus({ preventScroll: true });
+              }
+            } else if (inputEl === firstNameInputRef.current) {
+              e.preventDefault();
+              lastNameInputRef.current?.focus({ preventScroll: true });
+            } else if (inputEl === lastNameInputRef.current) {
+              e.preventDefault();
+              regPasswordInputRef.current?.focus({ preventScroll: true });
+            } else if (inputEl === regPasswordInputRef.current) {
+              if (!confirmPasswordInputRef.current?.value) {
+                e.preventDefault();
+                confirmPasswordInputRef.current?.focus({ preventScroll: true });
+              }
+            } else if (
+              inputEl === loginPasswordInputRef.current ||
+              inputEl === confirmPasswordInputRef.current
+            ) {
+              e.preventDefault();
+              if (mode === 'login') loginFormRef.current?.requestSubmit();
+              else registerFormRef.current?.requestSubmit();
+            }
+          }
+        } else {
+          e.preventDefault();
+          focusPrimaryInput(mode);
+        }
+        return;
+      }
+
+      if (!direction) return;
+
+      const focusables = Array.from(
+        container.querySelectorAll<HTMLElement>('[data-tv-focusable="true"]')
+      ).filter(isElementVisible);
+
+      if (focusables.length === 0) return;
+
+      if (!activeEl || !container.contains(activeEl) || !focusables.includes(activeEl)) {
+        e.preventDefault();
+        focusPrimaryInput(mode);
+        return;
+      }
+
+      // Allow left/right caret movement inside a text input when not at start/end edges
+      if (activeEl.tagName === 'INPUT' && (direction === 'left' || direction === 'right')) {
+        const input = activeEl as HTMLInputElement;
+        const valLen = input.value.length;
+        const selStart = input.selectionStart ?? 0;
+        const selEnd = input.selectionEnd ?? valLen;
+        if (direction === 'left' && valLen > 0 && selStart > 0) {
+          return;
+        }
+        if (direction === 'right' && valLen > 0 && selEnd < valLen) {
+          return;
+        }
+      }
+
+      const nextTarget = findNextSpatialTarget(activeEl, focusables, direction);
+      if (nextTarget) {
+        e.preventDefault();
+        nextTarget.focus({ preventScroll: true });
+      }
+    };
+
+    window.addEventListener('keydown', onRemoteKeyDown);
+    return () => window.removeEventListener('keydown', onRemoteKeyDown);
+  }, [mode, focusPrimaryInput]);
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
     setErrorMsg(null);
     setNeedsEmailProviderSetup(false);
     setActiveField(nextMode === 'login' ? 'username' : 'firstName');
+    window.requestAnimationFrame(() => focusPrimaryInput(nextMode));
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -133,7 +343,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
         code === 'auth/wrong-password' ||
         code === 'auth/user-not-found'
       ) {
-        setErrorMsg('Nombre/usuario o contraseña incorrectos. Si aún no tienes cuenta, regístrate en la pestaña Registrarse.');
+        setErrorMsg(
+          'Nombre/usuario o contraseña incorrectos. Si aún no tienes cuenta, regístrate en la pestaña Registrarse.'
+        );
       } else if (code === 'auth/too-many-requests') {
         setErrorMsg('Demasiados intentos fallidos. Espera unos minutos e inténtalo de nuevo.');
       } else {
@@ -246,8 +458,81 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
 
   const consoleAuthUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/providers`;
 
+  const renderVirtualKeyboard = () => (
+    <div className="rounded-xl bg-[#07110E]/92 backdrop-blur-md border border-amber-200/20 p-3 space-y-2 shadow-xl">
+      <div className="flex items-center justify-between text-xs text-slate-300 px-1">
+        <span>
+          Escribiendo en:{' '}
+          <strong className="text-[#85E62E]">{activeFieldLabel[activeField]}</strong>
+        </span>
+        <button
+          type="button"
+          data-tv-focusable="true"
+          onClick={cycleField}
+          className="tv-focus px-2 py-0.5 rounded text-xs text-amber-300 hover:text-amber-200 underline cursor-pointer"
+        >
+          Cambiar campo
+        </button>
+      </div>
+      <div className="space-y-1.5">
+        {TV_KEY_ROWS.map((row, rowIndex) => (
+          <div key={rowIndex} className="grid grid-cols-10 gap-1">
+            {row.map((k) => {
+              const label = k === ' ' ? '␣' : uppercase ? k.toUpperCase() : k;
+              return (
+                <button
+                  key={k === ' ' ? 'space' : k}
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => handleVirtualKey(k)}
+                  className="tv-focus h-8 lg:h-9 rounded-md bg-[#14261F] hover:bg-[#6BBF1A] hover:text-[#071104] text-sm font-mono text-white cursor-pointer"
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+        <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={() => setUppercase((u) => !u)}
+            className={`tv-focus h-8 lg:h-9 rounded-md text-xs font-medium cursor-pointer ${
+              uppercase
+                ? 'bg-[#6BBF1A] text-[#071104]'
+                : 'bg-[#14261F] text-slate-200 hover:bg-white/15'
+            }`}
+          >
+            {uppercase ? 'MAYÚS ON' : 'Mayús'}
+          </button>
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={handleVirtualBackspace}
+            className="tv-focus h-8 lg:h-9 rounded-md bg-[#14261F] hover:bg-white/15 text-xs font-medium text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Delete className="w-3.5 h-3.5" />
+            Borrar
+          </button>
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={handleVirtualClear}
+            className="tv-focus h-8 lg:h-9 rounded-md bg-[#14261F] hover:bg-white/15 text-xs font-medium text-slate-200 cursor-pointer"
+          >
+            Limpiar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="relative min-h-screen w-full bg-[#07110E] text-[#F4F7F5] flex flex-col justify-between overflow-hidden">
+    <div
+      ref={screenRef}
+      className="relative min-h-screen md:h-screen md:max-h-screen md:overflow-hidden w-full bg-[#07110E] text-[#F4F7F5] flex flex-col justify-between overflow-x-hidden"
+    >
       {/* Full-bleed Venezuelan Llanos golden-hour backdrop with balanced contrast scrim */}
       <div className="absolute inset-0 z-0 pointer-events-none">
         <img
@@ -261,92 +546,107 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
       </div>
 
       {/* Subtle golden savanna top accent line */}
-      <div className="relative z-10 h-0.5 w-full bg-gradient-to-r from-[#6BBF1A] via-[#F59E0B] to-[#6BBF1A] opacity-80" />
+      <div className="relative z-10 h-0.5 w-full shrink-0 bg-gradient-to-r from-[#6BBF1A] via-[#F59E0B] to-[#6BBF1A] opacity-80" />
 
-      {/* Main 1440px-native 2-column Smart TV entry stage */}
-      <main className="relative z-10 flex-1 w-full max-w-[1360px] mx-auto px-6 md:px-12 py-10 lg:py-16 flex items-center">
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-stretch">
-          {/* Left Column: Brand identity & Llanos ISP TV experience overview */}
-          <div className="lg:col-span-6 flex flex-col justify-between py-2 space-y-10">
-            <div className="space-y-8">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="inline-flex items-center">
-                  {!logoError ? (
-                    <img
-                      src={BRAND_LOGO_PATH}
-                      alt="Majaguas.net16 C.A"
-                      referrerPolicy="no-referrer"
-                      onError={() => setLogoError(true)}
-                      className="h-16 md:h-20 w-auto object-contain drop-shadow-[0_6px_24px_rgba(0,0,0,0.75)]"
-                    />
-                  ) : (
-                    <span className="font-display text-3xl font-bold text-white tracking-tight drop-shadow">
-                      Majaguas<span className="text-[#85E62E]">.net16 C.A</span>
-                    </span>
-                  )}
-                </div>
-                <PWAInstallButton compact />
+      {/* Main 16:9 Smart TV 2-column stage: zero vertical scroll on horizontal displays (md+) */}
+      <main className="relative z-10 flex-1 min-h-0 w-full max-w-[1400px] mx-auto px-5 md:px-10 lg:px-14 py-3 md:py-4 flex items-center">
+        <div className="w-full grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 lg:gap-12 items-center">
+          {/* Left Column: Welcome Banner (or docked Smart TV Keyboard on horizontal TV screens) */}
+          <div className="md:col-span-6 flex flex-col justify-center space-y-4 lg:space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center">
+                {!logoError ? (
+                  <img
+                    src={BRAND_LOGO_PATH}
+                    alt="Majaguas.net16 C.A"
+                    referrerPolicy="no-referrer"
+                    onError={() => setLogoError(true)}
+                    className="h-11 md:h-13 lg:h-16 w-auto object-contain drop-shadow-[0_6px_24px_rgba(0,0,0,0.75)]"
+                  />
+                ) : (
+                  <span className="font-display text-2xl lg:text-3xl font-bold text-white tracking-tight drop-shadow">
+                    Majaguas<span className="text-[#85E62E]">.net16 C.A</span>
+                  </span>
+                )}
               </div>
-
-              <div className="space-y-4 max-w-xl">
-                <p className="text-sm font-semibold text-amber-300 tracking-wide drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]">
-                  Televisión Digital del Llano · Fibra Óptica Majaguas.net16
-                </p>
-                <h1 className="font-display text-4xl md:text-5xl font-bold text-white leading-[1.08] tracking-tight drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]">
-                  Tu televisión en vivo, directo en tu Smart TV.
-                </h1>
-                <p className="text-base text-slate-100/90 leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.7)]">
-                  Regístrate con tu nombre, apellido y contraseña para solicitar acceso. Una vez aprobado por
-                  Majaguas.net16 C.A, disfruta canales en español, noticias, deportes, novelas, comiquitas,
-                  música latina y cine 24/7.
-                </p>
-              </div>
+              <PWAInstallButton compact />
             </div>
 
-            <div className="space-y-6 pt-6 border-t border-amber-200/20 max-w-xl">
-              <div className="grid grid-cols-3 gap-6">
-                <div>
-                  <p className="font-mono tabular-nums text-2xl font-semibold text-amber-300 drop-shadow">
-                    HD / 4K
-                  </p>
-                  <p className="text-xs text-slate-200/85 mt-1">Señal adaptativa HLS</p>
-                </div>
-                <div>
-                  <p className="font-mono tabular-nums text-2xl font-semibold text-[#85E62E] drop-shadow">
-                    EPG
-                  </p>
-                  <p className="text-xs text-slate-200/85 mt-1">Guía interactiva en vivo</p>
-                </div>
-                <div>
-                  <p className="font-mono tabular-nums text-2xl font-semibold text-white drop-shadow">
-                    Smart TV
-                  </p>
-                  <p className="text-xs text-slate-200/85 mt-1">Control remoto y teclado</p>
-                </div>
+            {showTvKeyboard ? (
+              <div className="hidden md:block space-y-3">
+                <p className="text-xs lg:text-sm font-semibold text-amber-300 tracking-wide drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]">
+                  Teclado en pantalla · Usa las flechas del control remoto y Enter
+                </p>
+                {renderVirtualKeyboard()}
               </div>
+            ) : (
+              <>
+                <div className="space-y-2.5 lg:space-y-3.5 max-w-xl">
+                  <p className="text-xs lg:text-sm font-semibold text-amber-300 tracking-wide drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]">
+                    Televisión Digital del Llano · Fibra Óptica Majaguas.net16
+                  </p>
+                  <h1 className="font-display text-2xl sm:text-3xl lg:text-[2.75rem] xl:text-5xl font-bold text-white leading-[1.08] tracking-tight drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]">
+                    Tu televisión en vivo, directo en tu Smart TV.
+                  </h1>
+                  <p className="text-xs sm:text-sm lg:text-base text-slate-100/90 leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.7)]">
+                    Regístrate con tu nombre, apellido y contraseña para solicitar acceso. Una vez aprobado por
+                    Majaguas.net16 C.A, disfruta canales en español, noticias, deportes, novelas, comiquitas,
+                    música latina y cine 24/7.
+                  </p>
+                </div>
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-200/80">
-                <span>Navegación control remoto:</span>
-                <span className="font-mono text-amber-200">↑ ↓ ← →</span>
-                <span aria-hidden="true">·</span>
-                <span>Confirmar:</span>
-                <span className="font-mono text-amber-200">Enter</span>
-                <span aria-hidden="true">·</span>
-                <span>Zapping directo:</span>
-                <span className="font-mono text-amber-200">0–9</span>
-              </div>
-            </div>
+                <div className="space-y-3 lg:space-y-4 pt-3 lg:pt-4 border-t border-amber-200/20 max-w-xl">
+                  <div className="grid grid-cols-3 gap-4 lg:gap-6">
+                    <div>
+                      <p className="font-mono tabular-nums text-lg lg:text-2xl font-semibold text-amber-300 drop-shadow">
+                        HD / 4K
+                      </p>
+                      <p className="text-[11px] lg:text-xs text-slate-200/85 mt-0.5">
+                        Señal adaptativa HLS
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-mono tabular-nums text-lg lg:text-2xl font-semibold text-[#85E62E] drop-shadow">
+                        EPG
+                      </p>
+                      <p className="text-[11px] lg:text-xs text-slate-200/85 mt-0.5">
+                        Guía interactiva en vivo
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-mono tabular-nums text-lg lg:text-2xl font-semibold text-white drop-shadow">
+                        Smart TV
+                      </p>
+                      <p className="text-[11px] lg:text-xs text-slate-200/85 mt-0.5">
+                        Control remoto y teclado
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] lg:text-xs text-slate-200/80">
+                    <span>Navegación control remoto:</span>
+                    <span className="font-mono text-amber-200">↑ ↓ ← →</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Confirmar:</span>
+                    <span className="font-mono text-amber-200">Enter</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Zapping directo:</span>
+                    <span className="font-mono text-amber-200">0–9</span>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Right Column: Smart TV Client Login & Registration Card */}
-          <div className="lg:col-span-6 flex items-center justify-center lg:justify-end">
-            <div className="w-full max-w-[520px] bg-[#0B1713]/84 backdrop-blur-xl border border-amber-200/20 rounded-2xl p-7 md:p-9 space-y-6 shadow-[0_24px_70px_rgba(0,0,0,0.65)]">
-              <div className="flex items-start justify-between gap-4">
+          <div className="md:col-span-6 flex items-center justify-center md:justify-end">
+            <div className="w-full max-w-[520px] bg-[#0B1713]/86 backdrop-blur-xl border border-amber-200/20 rounded-2xl p-5 md:p-6 lg:p-7 space-y-3.5 lg:space-y-4 shadow-[0_24px_70px_rgba(0,0,0,0.65)]">
+              <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-2xl font-semibold text-white">
+                  <h2 className="font-display text-xl lg:text-2xl font-semibold text-white leading-tight">
                     {mode === 'login' ? 'Acceso de Clientes' : 'Registro de Cliente'}
                   </h2>
-                  <p className="text-sm text-slate-300 mt-1">
+                  <p className="text-xs lg:text-sm text-slate-300 mt-0.5">
                     {mode === 'login'
                       ? 'Ingresa con tu nombre y apellido o usuario'
                       : 'Crea tu cuenta y espera aprobación del administrador'}
@@ -354,15 +654,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
                 </div>
                 <button
                   type="button"
+                  data-tv-focusable="true"
                   onClick={() => setShowTvKeyboard((v) => !v)}
-                  className={`tv-focus inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`tv-focus inline-flex items-center gap-1.5 px-3 py-1.5 lg:py-2 rounded-lg text-xs font-medium border whitespace-nowrap shrink-0 cursor-pointer ${
                     showTvKeyboard
                       ? 'bg-[#6BBF1A]/20 border-[#85E62E] text-[#85E62E]'
                       : 'bg-white/6 border-amber-200/15 text-slate-200 hover:bg-white/12'
                   }`}
                   title="Mostrar teclado en pantalla para control remoto Smart TV"
                 >
-                  <Keyboard className="w-4 h-4" />
+                  <Keyboard className="w-3.5 h-3.5" />
                   Teclado TV
                 </button>
               </div>
@@ -371,26 +672,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
               <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#07110E]/85 border border-amber-200/15">
                 <button
                   type="button"
+                  data-tv-focusable="true"
                   onClick={() => switchMode('login')}
-                  className={`tv-focus h-10 rounded-lg text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                  className={`tv-focus h-9 lg:h-10 rounded-lg text-xs lg:text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
                     mode === 'login'
                       ? 'bg-[#6BBF1A] text-[#061104] font-semibold'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  <LogIn className="w-4 h-4" />
+                  <LogIn className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                   Iniciar Sesión
                 </button>
                 <button
                   type="button"
+                  data-tv-focusable="true"
                   onClick={() => switchMode('register')}
-                  className={`tv-focus h-10 rounded-lg text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                  className={`tv-focus h-9 lg:h-10 rounded-lg text-xs lg:text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
                     mode === 'register'
                       ? 'bg-[#6BBF1A] text-[#061104] font-semibold'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  <UserPlus className="w-4 h-4" />
+                  <UserPlus className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                   Registrarse
                 </button>
               </div>
@@ -398,18 +701,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
               {(errorMsg || authNotice) && (
                 <div
                   role="alert"
-                  className="rounded-xl bg-red-950/60 border border-red-400/35 p-4 text-sm text-red-100 space-y-2"
+                  className="rounded-xl bg-red-950/65 border border-red-400/35 px-3.5 py-2.5 text-xs lg:text-sm text-red-100 space-y-1.5"
                 >
-                  <div className="flex items-start gap-2.5">
+                  <div className="flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                    <p className="leading-relaxed">{errorMsg || authNotice}</p>
+                    <p className="leading-snug">{errorMsg || authNotice}</p>
                   </div>
                   {needsEmailProviderSetup && (
                     <a
                       href={consoleAuthUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#85E62E] hover:underline pl-6"
+                      data-tv-focusable="true"
+                      className="tv-focus inline-flex items-center gap-1.5 text-xs font-medium text-[#85E62E] hover:underline pl-6 rounded"
                     >
                       Habilitar Correo/Contraseña en Firebase Console
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -419,47 +723,53 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
               )}
 
               {mode === 'login' ? (
-                <form onSubmit={handleLoginSubmit} className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label htmlFor="tv-username" className="block text-sm font-medium text-slate-100">
+                <form ref={loginFormRef} onSubmit={handleLoginSubmit} className="space-y-3 lg:space-y-3.5">
+                  <div className="space-y-1">
+                    <label htmlFor="tv-username" className="block text-xs lg:text-sm font-medium text-slate-100">
                       Nombre y Apellido o Usuario
                     </label>
                     <input
+                      ref={usernameInputRef}
                       id="tv-username"
                       type="text"
+                      autoFocus
+                      data-tv-focusable="true"
                       autoComplete="username"
                       value={username}
                       onFocus={() => setActiveField('username')}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="ej. Carlos Méndez o carlos.mendez"
-                      className={`tv-focus w-full h-12 px-4 rounded-xl bg-[#07110E]/85 border text-base text-white placeholder:text-slate-400 transition-colors ${
+                      className={`tv-focus w-full h-10 lg:h-11 px-3.5 rounded-xl bg-[#07110E]/85 border text-sm lg:text-base text-white placeholder:text-slate-400 ${
                         activeField === 'username' ? 'border-[#85E62E]/80' : 'border-amber-200/15'
                       }`}
                     />
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label htmlFor="tv-password" className="block text-sm font-medium text-slate-100">
+                  <div className="space-y-1">
+                    <label htmlFor="tv-password" className="block text-xs lg:text-sm font-medium text-slate-100">
                       Contraseña
                     </label>
                     <div className="relative">
                       <input
+                        ref={loginPasswordInputRef}
                         id="tv-password"
                         type={showPassword ? 'text' : 'password'}
+                        data-tv-focusable="true"
                         autoComplete="current-password"
                         value={password}
                         onFocus={() => setActiveField('password')}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
-                        className={`tv-focus w-full h-12 pl-4 pr-12 rounded-xl bg-[#07110E]/85 border text-base text-white placeholder:text-slate-400 transition-colors ${
+                        className={`tv-focus w-full h-10 lg:h-11 pl-3.5 pr-11 rounded-xl bg-[#07110E]/85 border text-sm lg:text-base text-white placeholder:text-slate-400 ${
                           activeField === 'password' ? 'border-[#85E62E]/80' : 'border-amber-200/15'
                         }`}
                       />
                       <button
                         type="button"
+                        data-tv-focusable="true"
                         onClick={() => setShowPassword((s) => !s)}
                         aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                        className="tv-focus absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white transition-colors cursor-pointer"
+                        className="tv-focus absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -468,46 +778,52 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
 
                   <button
                     type="submit"
+                    data-tv-focusable="true"
                     disabled={submitting}
-                    className="tv-focus w-full h-12 rounded-xl bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:from-[#79D120] hover:to-[#95F238] disabled:opacity-60 text-[#061104] font-semibold text-base inline-flex items-center justify-center gap-2 transition-all shadow-lg shadow-[#6BBF1A]/20 cursor-pointer"
+                    className="tv-focus w-full h-10 lg:h-11 rounded-xl bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:from-[#79D120] hover:to-[#95F238] disabled:opacity-60 text-[#061104] font-semibold text-sm lg:text-base inline-flex items-center justify-center gap-2 shadow-lg shadow-[#6BBF1A]/20 cursor-pointer"
                   >
                     {submitting ? 'Verificando acceso...' : 'Iniciar Sesión en Smart TV'}
                     {!submitting && <ArrowRight className="w-4 h-4" />}
                   </button>
                 </form>
               ) : (
-                <form onSubmit={handleRegisterSubmit} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div className="space-y-1.5">
-                      <label htmlFor="tv-firstname" className="block text-sm font-medium text-slate-100">
+                <form ref={registerFormRef} onSubmit={handleRegisterSubmit} className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label htmlFor="tv-firstname" className="block text-xs lg:text-sm font-medium text-slate-100">
                         Nombre
                       </label>
                       <input
+                        ref={firstNameInputRef}
                         id="tv-firstname"
                         type="text"
+                        autoFocus
+                        data-tv-focusable="true"
                         autoComplete="given-name"
                         value={firstName}
                         onFocus={() => setActiveField('firstName')}
                         onChange={(e) => setFirstName(e.target.value)}
                         placeholder="ej. Carlos"
-                        className={`tv-focus w-full h-12 px-4 rounded-xl bg-[#07110E]/85 border text-base text-white placeholder:text-slate-400 transition-colors ${
+                        className={`tv-focus w-full h-10 lg:h-11 px-3.5 rounded-xl bg-[#07110E]/85 border text-sm lg:text-base text-white placeholder:text-slate-400 ${
                           activeField === 'firstName' ? 'border-[#85E62E]/80' : 'border-amber-200/15'
                         }`}
                       />
                     </div>
-                    <div className="space-y-1.5">
-                      <label htmlFor="tv-lastname" className="block text-sm font-medium text-slate-100">
+                    <div className="space-y-1">
+                      <label htmlFor="tv-lastname" className="block text-xs lg:text-sm font-medium text-slate-100">
                         Apellido
                       </label>
                       <input
+                        ref={lastNameInputRef}
                         id="tv-lastname"
                         type="text"
+                        data-tv-focusable="true"
                         autoComplete="family-name"
                         value={lastName}
                         onFocus={() => setActiveField('lastName')}
                         onChange={(e) => setLastName(e.target.value)}
                         placeholder="ej. Méndez"
-                        className={`tv-focus w-full h-12 px-4 rounded-xl bg-[#07110E]/85 border text-base text-white placeholder:text-slate-400 transition-colors ${
+                        className={`tv-focus w-full h-10 lg:h-11 px-3.5 rounded-xl bg-[#07110E]/85 border text-sm lg:text-base text-white placeholder:text-slate-400 ${
                           activeField === 'lastName' ? 'border-[#85E62E]/80' : 'border-amber-200/15'
                         }`}
                       />
@@ -515,67 +831,80 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
                   </div>
 
                   {previewUsername.length >= 3 && (
-                    <p className="text-xs text-slate-300/90">
+                    <p className="text-[11px] lg:text-xs text-slate-300/90">
                       Usuario asignado:{' '}
                       <span className="font-mono text-amber-300 font-medium">{previewUsername}</span>
                     </p>
                   )}
 
-                  <div className="space-y-1.5">
-                    <label htmlFor="tv-reg-password" className="block text-sm font-medium text-slate-100">
-                      Contraseña
-                    </label>
-                    <div className="relative">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="tv-reg-password"
+                        className="block text-xs lg:text-sm font-medium text-slate-100"
+                      >
+                        Contraseña
+                      </label>
+                      <div className="relative">
+                        <input
+                          ref={regPasswordInputRef}
+                          id="tv-reg-password"
+                          type={showPassword ? 'text' : 'password'}
+                          data-tv-focusable="true"
+                          autoComplete="new-password"
+                          value={password}
+                          onFocus={() => setActiveField('password')}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="Mín. 6 caracteres"
+                          className={`tv-focus w-full h-10 lg:h-11 pl-3.5 pr-10 rounded-xl bg-[#07110E]/85 border text-sm lg:text-base text-white placeholder:text-slate-400 ${
+                            activeField === 'password' ? 'border-[#85E62E]/80' : 'border-amber-200/15'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          data-tv-focusable="true"
+                          onClick={() => setShowPassword((s) => !s)}
+                          aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                          className="tv-focus absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="tv-confirm-password"
+                        className="block text-xs lg:text-sm font-medium text-slate-100"
+                      >
+                        Confirmar contraseña
+                      </label>
                       <input
-                        id="tv-reg-password"
+                        ref={confirmPasswordInputRef}
+                        id="tv-confirm-password"
                         type={showPassword ? 'text' : 'password'}
+                        data-tv-focusable="true"
                         autoComplete="new-password"
-                        value={password}
-                        onFocus={() => setActiveField('password')}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Mínimo 6 caracteres"
-                        className={`tv-focus w-full h-12 pl-4 pr-12 rounded-xl bg-[#07110E]/85 border text-base text-white placeholder:text-slate-400 transition-colors ${
-                          activeField === 'password' ? 'border-[#85E62E]/80' : 'border-amber-200/15'
+                        value={confirmPassword}
+                        onFocus={() => setActiveField('confirmPassword')}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Repite contraseña"
+                        className={`tv-focus w-full h-10 lg:h-11 px-3.5 rounded-xl bg-[#07110E]/85 border text-sm lg:text-base text-white placeholder:text-slate-400 ${
+                          activeField === 'confirmPassword' ? 'border-[#85E62E]/80' : 'border-amber-200/15'
                         }`}
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((s) => !s)}
-                        aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                        className="tv-focus absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white transition-colors cursor-pointer"
-                      >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label htmlFor="tv-confirm-password" className="block text-sm font-medium text-slate-100">
-                      Confirmar contraseña
-                    </label>
-                    <input
-                      id="tv-confirm-password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      value={confirmPassword}
-                      onFocus={() => setActiveField('confirmPassword')}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Repite tu contraseña"
-                      className={`tv-focus w-full h-12 px-4 rounded-xl bg-[#07110E]/85 border text-base text-white placeholder:text-slate-400 transition-colors ${
-                        activeField === 'confirmPassword' ? 'border-[#85E62E]/80' : 'border-amber-200/15'
-                      }`}
-                    />
-                  </div>
-
-                  <p className="text-xs text-slate-300/85 leading-relaxed">
-                    Al enviar tu registro, el administrador de Majaguas.net16 C.A verificará tus datos y
-                    aprobará tu acceso a la televisión.
+                  <p className="text-[11px] lg:text-xs text-slate-300/85 leading-snug">
+                    El administrador de Majaguas.net16 C.A verificará tus datos y aprobará tu acceso.
                   </p>
 
                   <button
                     type="submit"
+                    data-tv-focusable="true"
                     disabled={submitting}
-                    className="tv-focus w-full h-12 rounded-xl bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:from-[#79D120] hover:to-[#95F238] disabled:opacity-60 text-[#061104] font-semibold text-base inline-flex items-center justify-center gap-2 transition-all shadow-lg shadow-[#6BBF1A]/20 cursor-pointer"
+                    className="tv-focus w-full h-10 lg:h-11 rounded-xl bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:from-[#79D120] hover:to-[#95F238] disabled:opacity-60 text-[#061104] font-semibold text-sm lg:text-base inline-flex items-center justify-center gap-2 shadow-lg shadow-[#6BBF1A]/20 cursor-pointer"
                   >
                     {submitting ? 'Enviando solicitud...' : 'Registrarse y Solicitar Acceso'}
                     {!submitting && <ArrowRight className="w-4 h-4" />}
@@ -583,84 +912,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
                 </form>
               )}
 
-              {/* On-Screen Smart TV Virtual Keyboard (D-Pad Friendly) */}
-              {showTvKeyboard && (
-                <div className="rounded-xl bg-[#07110E]/90 border border-amber-200/15 p-3 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-slate-300 px-1">
-                    <span>
-                      Escribiendo en:{' '}
-                      <strong className="text-[#85E62E]">{activeFieldLabel[activeField]}</strong>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={cycleField}
-                      className="tv-focus text-xs text-amber-300 hover:text-amber-200 underline cursor-pointer"
-                    >
-                      Cambiar campo
-                    </button>
-                  </div>
-                  <div className="space-y-1.5">
-                    {TV_KEY_ROWS.map((row, rowIndex) => (
-                      <div key={rowIndex} className="grid grid-cols-10 gap-1">
-                        {row.map((k) => {
-                          const label = k === ' ' ? '␣' : uppercase ? k.toUpperCase() : k;
-                          return (
-                            <button
-                              key={k === ' ' ? 'space' : k}
-                              type="button"
-                              onClick={() => handleVirtualKey(k)}
-                              className="tv-focus h-9 rounded-md bg-[#14261F] hover:bg-[#6BBF1A] hover:text-[#071104] text-sm font-mono text-white transition-colors cursor-pointer"
-                            >
-                              {label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ))}
-                    <div className="grid grid-cols-3 gap-1.5 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setUppercase((u) => !u)}
-                        className={`tv-focus h-9 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                          uppercase
-                            ? 'bg-[#6BBF1A] text-[#071104]'
-                            : 'bg-[#14261F] text-slate-200 hover:bg-white/15'
-                        }`}
-                      >
-                        {uppercase ? 'MAYÚS ON' : 'Mayús'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleVirtualBackspace}
-                        className="tv-focus h-9 rounded-md bg-[#14261F] hover:bg-white/15 text-xs font-medium text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Delete className="w-3.5 h-3.5" />
-                        Borrar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleVirtualClear}
-                        className="tv-focus h-9 rounded-md bg-[#14261F] hover:bg-white/15 text-xs font-medium text-slate-200 cursor-pointer"
-                      >
-                        Limpiar
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
+              {/* Mobile vertical-screen fallback for On-Screen Keyboard */}
+              {showTvKeyboard && <div className="md:hidden">{renderVirtualKeyboard()}</div>}
             </div>
           </div>
         </div>
       </main>
 
-      {/* Clean quiet footer (clicking company name opens discreet owner portal) */}
-      <footer className="relative z-10 w-full max-w-[1360px] mx-auto px-6 md:px-12 py-5 border-t border-amber-200/12 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-300/80">
+      {/* Clean compact footer (clicking company name opens discreet owner portal) */}
+      <footer className="relative z-10 shrink-0 w-full max-w-[1400px] mx-auto px-5 md:px-10 lg:px-14 py-2.5 lg:py-3 border-t border-amber-200/12 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-[11px] lg:text-xs text-slate-300/80">
         <span>
           © {new Date().getFullYear()}{' '}
           <button
             type="button"
+            data-tv-focusable="true"
             onClick={() => void triggerAdminGoogleSignIn()}
-            className="hover:text-amber-200 transition-colors cursor-pointer"
+            className="tv-focus rounded px-0.5 hover:text-amber-200 cursor-pointer"
           >
             Majaguas.net16 C.A
           </button>{' '}
