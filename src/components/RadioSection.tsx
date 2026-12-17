@@ -10,6 +10,12 @@ import {
   MapPin,
   Volume2,
   AlertCircle,
+  LayoutGrid,
+  Music,
+  Newspaper,
+  Heart,
+  Disc3,
+  Headphones,
 } from 'lucide-react';
 import { RADIO_GENRES, type RadioGenre, type RadioStation } from '../types/tv';
 import { ARTWORK_ASSETS, BRAND_LOGO_PATH } from '../lib/defaultChannels';
@@ -19,6 +25,19 @@ interface RadioSectionProps {
 }
 
 const LAST_RADIO_STORAGE_KEY = 'majaguas_tv_last_radio_v1';
+
+const RADIO_GENRE_META: Record<
+  'Todas' | RadioGenre,
+  { Icon: React.ComponentType<{ className?: string }>; colorClass: string }
+> = {
+  Todas: { Icon: LayoutGrid, colorClass: 'text-[#85E62E]' },
+  Llanera: { Icon: Music, colorClass: 'text-amber-300' },
+  'Portuguesa FM': { Icon: MapPin, colorClass: 'text-emerald-300' },
+  Noticias: { Icon: Newspaper, colorClass: 'text-sky-400' },
+  Romantica: { Icon: Heart, colorClass: 'text-rose-400' },
+  Tropical: { Icon: Disc3, colorClass: 'text-orange-400' },
+  Variada: { Icon: Headphones, colorClass: 'text-violet-400' },
+};
 
 function readSavedRadioId(): string {
   try {
@@ -341,31 +360,25 @@ export const RadioSection: React.FC<RadioSectionProps> = ({ stations }) => {
         </div>
 
         <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0D1B16]/90 border border-amber-200/15 overflow-x-auto max-w-full">
-          <button
-            type="button"
-            onClick={() => setSelectedGenre('Todas')}
-            className={`tv-focus px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
-              selectedGenre === 'Todas'
-                ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            Todas
-          </button>
-          {availableGenres.map((genre) => (
-            <button
-              key={genre}
-              type="button"
-              onClick={() => setSelectedGenre(genre)}
-              className={`tv-focus px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                selectedGenre === genre
-                  ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              {genre}
-            </button>
-          ))}
+          {(['Todas', ...availableGenres] as const).map((genre) => {
+            const active = selectedGenre === genre;
+            const { Icon, colorClass } = RADIO_GENRE_META[genre];
+            return (
+              <button
+                key={genre}
+                type="button"
+                onClick={() => setSelectedGenre(genre)}
+                className={`tv-focus inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#071104]' : colorClass}`} />
+                <span>{genre}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 

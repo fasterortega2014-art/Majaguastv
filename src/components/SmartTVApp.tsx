@@ -14,6 +14,25 @@ import {
   RotateCcw,
   CalendarClock,
   Gauge,
+  LayoutGrid,
+  Newspaper,
+  Globe,
+  Trophy,
+  Heart,
+  Clapperboard,
+  Flag,
+  Popcorn,
+  Compass,
+  Smile,
+  Music,
+  Flame,
+  Ghost,
+  Rocket,
+  Theater,
+  Laugh,
+  Palette,
+  BookOpen,
+  Users,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -47,6 +66,39 @@ import {
 } from '../lib/bandwidthManager';
 
 type NavSection = 'live' | 'events' | 'movies' | 'radio' | 'epg' | 'favorites' | 'account' | 'admin';
+
+const CHANNEL_CATEGORY_META: Record<
+  'Todos' | ChannelCategory,
+  { Icon: React.ComponentType<{ className?: string }>; colorClass: string }
+> = {
+  Todos: { Icon: LayoutGrid, colorClass: 'text-[#85E62E]' },
+  Noticias: { Icon: Newspaper, colorClass: 'text-sky-400' },
+  Latinos: { Icon: Globe, colorClass: 'text-amber-300' },
+  Deportes: { Icon: Trophy, colorClass: 'text-orange-400' },
+  Novelas: { Icon: Heart, colorClass: 'text-rose-400' },
+  Cine: { Icon: Clapperboard, colorClass: 'text-violet-400' },
+  Nacionales: { Icon: Flag, colorClass: 'text-yellow-300' },
+  Entretenimiento: { Icon: Popcorn, colorClass: 'text-emerald-300' },
+  Documentales: { Icon: Compass, colorClass: 'text-teal-300' },
+  Infantil: { Icon: Smile, colorClass: 'text-pink-400' },
+  Musica: { Icon: Music, colorClass: 'text-fuchsia-400' },
+};
+
+const MOVIE_GENRE_META: Record<
+  'Todas' | MovieGenre,
+  { Icon: React.ComponentType<{ className?: string }>; colorClass: string }
+> = {
+  Todas: { Icon: LayoutGrid, colorClass: 'text-[#85E62E]' },
+  Accion: { Icon: Flame, colorClass: 'text-orange-400' },
+  Suspenso: { Icon: Clock, colorClass: 'text-amber-300' },
+  Terror: { Icon: Ghost, colorClass: 'text-rose-400' },
+  'Ciencia Ficcion': { Icon: Rocket, colorClass: 'text-sky-400' },
+  Drama: { Icon: Theater, colorClass: 'text-violet-400' },
+  Comedia: { Icon: Laugh, colorClass: 'text-yellow-300' },
+  Animacion: { Icon: Palette, colorClass: 'text-pink-400' },
+  Documental: { Icon: BookOpen, colorClass: 'text-teal-300' },
+  Familia: { Icon: Users, colorClass: 'text-emerald-300' },
+};
 
 interface SmartTVAppProps {
   session: ViewerSession;
@@ -827,21 +879,27 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
 
                 {/* Category Filter Tabs + Quick Search */}
                 <div className="px-4 py-3 border-b border-white/10 space-y-2.5 bg-black/20">
-                  <div className="flex items-center gap-1.5 overflow-x-auto tv-scroll pb-0.5">
+                  <div className="flex items-center gap-1.5 overflow-x-auto tv-scroll pb-1">
                     {(['Todos', ...CHANNEL_CATEGORIES] as const).map((cat) => {
                       const active = selectedCategory === cat;
+                      const { Icon, colorClass } = CHANNEL_CATEGORY_META[cat];
                       return (
                         <button
                           key={cat}
                           type="button"
                           onClick={() => setSelectedCategory(cat)}
-                          className={`tv-focus px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                          className={`tv-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer border ${
                             active
-                              ? 'bg-[#6BBF1A] text-[#061104] font-semibold'
-                              : 'bg-white/8 text-slate-200 hover:bg-white/15'
+                              ? 'bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] border-[#85E62E] text-[#061104] font-semibold shadow-sm'
+                              : 'bg-white/[0.06] border-white/10 text-slate-200 hover:bg-white/[0.12] hover:border-white/20 hover:text-white'
                           }`}
                         >
-                          {cat}
+                          <Icon
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              active ? 'text-[#061104]' : colorClass
+                            }`}
+                          />
+                          <span>{cat}</span>
                         </button>
                       );
                     })}
@@ -1024,18 +1082,24 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               <div className="flex items-center gap-1.5 overflow-x-auto tv-scroll pb-1">
                 {(['Todas', ...MOVIE_GENRES] as const).map((genre) => {
                   const active = selectedGenre === genre;
+                  const { Icon, colorClass } = MOVIE_GENRE_META[genre];
                   return (
                     <button
                       key={genre}
                       type="button"
                       onClick={() => setSelectedGenre(genre)}
-                      className={`tv-focus px-3.5 py-2 rounded-lg text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`tv-focus inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
                         active
-                          ? 'bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] text-[#061104] font-semibold'
-                          : 'bg-[#0D1B16]/82 backdrop-blur-sm text-slate-200 border border-amber-200/14 hover:text-white hover:border-amber-300/35'
+                          ? 'bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] border-[#85E62E] text-[#061104] font-semibold shadow-sm'
+                          : 'bg-[#0D1B16]/82 backdrop-blur-sm text-slate-200 border-amber-200/14 hover:text-white hover:border-amber-300/35'
                       }`}
                     >
-                      {genre}
+                      <Icon
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          active ? 'text-[#061104]' : colorClass
+                        }`}
+                      />
+                      <span>{genre}</span>
                     </button>
                   );
                 })}
