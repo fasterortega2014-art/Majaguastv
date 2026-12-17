@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+def tvAppUrl = (project.findProperty("TV_APP_URL") ?: System.getenv("TV_APP_URL") ?: "https://vercel.app").toString().trim()
+
+android {
+    namespace 'com.majaguas.net16.tv'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.majaguas.net16.tv"
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+
+        buildConfigField "String", "TV_APP_URL", "\"${tvAppUrl}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // Pure Android SDK Activity + WebView: minimal APK size, fast CI builds, full Android TV API 21+ support
+}

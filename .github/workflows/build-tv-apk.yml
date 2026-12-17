@@ -1,0 +1,68 @@
+name: Build Android TV APK
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+    inputs:
+      tv_app_url:
+        description: 'URL web que cargará la app Android TV (por defecto https://vercel.app)'
+        required: false
+        default: 'https://vercel.app'
+
+jobs:
+  build-android-tv-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Resolve Android TV Web URL
+        id: url
+        shell: bash
+        run: |
+          APP_URL="${{ inputs.tv_app_url }}"
+          if [ -z "$APP_URL" ]; then
+            APP_URL="${{ vars.TV_APP_URL }}"
+          fi
+          if [ -z "$APP_URL" ]; then
+            APP_URL="https://vercel.app"
+          fi
+          echo "tv_app_url=$APP_URL" >> "$GITHUB_OUTPUT"
+          echo "Compilando APK Android TV apuntando a: $APP_URL"
+
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Build Android TV APK
+        working-directory: android-tv
+        run: gradle assembleDebug -PTV_APP_URL="${{ steps.url.outputs.tv_app_url }}" --no-daemon
+
+      - name: Prepare APK filename
+        run: |
+          cp android-tv/app/build/outputs/apk/debug/app-debug.apk android-tv/majaguas-net16-tv.apk
+          ls -lh android-tv/majaguas-net16-tv.apk
+
+      - name: Upload Android TV APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: majaguas-net16-tv-apk
+          path: android-tv/majaguas-net16-tv.apk
+          retention-days: 30
