@@ -17,7 +17,7 @@ import android.widget.TextView;
 
 public class MainActivity extends Activity {
 
-    private static final String APP_URL = "https://vercel.app";
+    private static final String APP_URL = "https://majaguastv.vercel.app";
     private WebView webView;
 
     @SuppressLint("SetJavaScriptEnabled")
