@@ -141,73 +141,160 @@ function findSpatialNeighbor(
 }
 
 /**
- * Global Smart TV Spatial D-Pad Navigation Engine.
- * - Captures ArrowUp / ArrowDown / ArrowLeft / ArrowRight (and TV keyCodes 37-40, 23) app-wide.
- * - Moves focus() spatially to the nearest visible interactive element (input, button, a, select, [tabindex]).
- * - Automatically scrolls newly focused elements smoothly into view.
- * - Automatically focuses the first interactive element whenever `screenKey` changes or on initial load.
+ * Global Smart TV & Android TV WebView Spatial D-Pad Navigation Engine.
+ * - Captures standard Arrow/Enter keys AND Android TV WebView keyCodes:
+ *   19 = Up, 20 = Down, 21 = Left, 22 = Right, 23 & 66 = Enter / Click.
+ * - Calls window.focus() and focuses the first visible interactive element on load & screen transitions.
+ * - If any key is pressed while document.activeElement is BODY/HTML, automatically focuses the first interactive element.
  */
 export function useGlobalSpatialNavigation(screenKey: string): void {
-  // Auto-focus first interactive element whenever a screen loads or changes
+  // Execute window.focus() + auto-focus first interactive element whenever a screen loads or changes
   useEffect(() => {
-    const raf = window.requestAnimationFrame(() => {
-      focusFirstInteractiveElement();
-    });
-    const fallbackTimer = window.setTimeout(() => {
-      const active = document.activeElement;
-      if (!active || active === document.body || active === document.documentElement) {
+    const attemptInitialFocus = () => {
+      try {
+        window.focus();
+      } catch {
+        // Ignore if host container restricts window.focus()
+      }
+      const active = document.activeElement as HTMLElement | null;
+      const activeTag = active?.tagName?.toUpperCase();
+      if (!active || activeTag === 'BODY' || activeTag === 'HTML') {
         focusFirstInteractiveElement();
       }
-    }, 140);
+    };
+
+    try {
+      window.focus();
+    } catch {
+      // Ignore
+    }
+    focusFirstInteractiveElement();
+
+    const raf = window.requestAnimationFrame(attemptInitialFocus);
+    const timer1 = window.setTimeout(attemptInitialFocus, 140);
+    const timer2 = window.setTimeout(attemptInitialFocus, 420);
 
     return () => {
       window.cancelAnimationFrame(raf);
-      window.clearTimeout(fallbackTimer);
+      window.clearTimeout(timer1);
+      window.clearTimeout(timer2);
     };
   }, [screenKey]);
 
-  // Global D-Pad keydown listener
+  // Global D-Pad & Android TV WebView keydown listener
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
 
       const key = e.key;
-      const code = e.keyCode;
+      if (key === 'Shift' || key === 'Control' || key === 'Alt' || key === 'Meta') return;
+
+      const code = e.keyCode || e.which || 0;
 
       const root = getActiveNavigationRoot();
       const activeEl = document.activeElement as HTMLElement | null;
+      const activeTag = activeEl?.tagName?.toUpperCase();
 
-      // Android TV / Fire TV DPAD_CENTER (keyCode 23) support across all buttons/cards
-      if (code === 23) {
-        if (activeEl && root.contains(activeEl) && activeEl !== document.body) {
-          if (
-            activeEl.tagName === 'BUTTON' ||
-            activeEl.tagName === 'A' ||
-            activeEl.getAttribute('role') === 'button'
-          ) {
-            e.preventDefault();
-            activeEl.click();
-          }
-        } else {
+      let direction: NavDirection | null = null;
+      if (key === 'ArrowUp' || key === 'Up' || key === 'DPadUp' || code === 38 || code === 19) {
+        direction = 'up';
+      } else if (
+        key === 'ArrowDown' ||
+        key === 'Down' ||
+        key === 'DPadDown' ||
+        code === 40 ||
+        code === 20
+      ) {
+        direction = 'down';
+      } else if (
+        key === 'ArrowLeft' ||
+        key === 'Left' ||
+        key === 'DPadLeft' ||
+        code === 37 ||
+        code === 21
+      ) {
+        direction = 'left';
+      } else if (
+        key === 'ArrowRight' ||
+        key === 'Right' ||
+        key === 'DPadRight' ||
+        code === 39 ||
+        code === 22
+      ) {
+        direction = 'right';
+      }
+
+      const isAndroidSelect =
+        code === 23 || code === 66 || key === 'Select' || key === 'DPadCenter';
+      const isEnterKey = key === 'Enter' || key === 'NumpadEnter' || code === 13 || isAndroidSelect;
+
+      // If ANY key is pressed while focus is on BODY / HTML (or lost outside active scope), recover focus immediately
+      if (!activeEl || activeTag === 'BODY' || activeTag === 'HTML' || !root.contains(activeEl)) {
+        try {
+          window.focus();
+        } catch {
+          // Ignore
+        }
+        const focused = focusFirstInteractiveElement(root);
+        if (focused && (direction || isEnterKey)) {
           e.preventDefault();
-          focusFirstInteractiveElement(root);
+          return;
         }
         return;
       }
 
-      let direction: NavDirection | null = null;
-      if (key === 'ArrowUp' || key === 'Up' || code === 38) direction = 'up';
-      else if (key === 'ArrowDown' || key === 'Down' || code === 40) direction = 'down';
-      else if (key === 'ArrowLeft' || key === 'Left' || code === 37) direction = 'left';
-      else if (key === 'ArrowRight' || key === 'Right' || code === 39) direction = 'right';
+      // Android TV WebView DPAD_CENTER (23) & KEYCODE_ENTER (66) activation
+      if (isAndroidSelect) {
+        if (
+          activeEl.tagName === 'BUTTON' ||
+          activeEl.tagName === 'A' ||
+          activeEl.getAttribute('role') === 'button'
+        ) {
+          e.preventDefault();
+          activeEl.click();
+          return;
+        }
+        if (activeEl.tagName === 'INPUT') {
+          const input = activeEl as HTMLInputElement;
+          if (
+            input.type === 'checkbox' ||
+            input.type === 'radio' ||
+            input.type === 'submit' ||
+            input.type === 'button'
+          ) {
+            e.preventDefault();
+            input.click();
+            return;
+          }
+          // On KEYCODE_ENTER (66) inside a form text input, advance to next empty input or submit
+          if (code === 66 && input.form) {
+            const formInputs = Array.from(
+              input.form.querySelectorAll<HTMLInputElement>(
+                'input:not([type="hidden"]):not([disabled])'
+              )
+            ).filter(isVisibleFocusable);
+            const idx = formInputs.indexOf(input);
+            const nextInput = idx >= 0 ? formInputs[idx + 1] : undefined;
+            e.preventDefault();
+            if (nextInput && !nextInput.value) {
+              nextInput.focus({ preventScroll: true });
+            } else {
+              input.form.requestSubmit();
+            }
+            return;
+          }
+          // On DPAD_CENTER (23) on a text input, allow Android TV WebView IME to open normally
+          return;
+        }
+        return;
+      }
 
       if (!direction) return;
 
       const focusables = getFocusableElements(root);
       if (focusables.length === 0) return;
 
-      // If focus is currently lost (body/null/outside active modal), land on first element immediately
-      if (!activeEl || !root.contains(activeEl) || !focusables.includes(activeEl)) {
+      if (!focusables.includes(activeEl)) {
         e.preventDefault();
         focusFirstInteractiveElement(root);
         return;

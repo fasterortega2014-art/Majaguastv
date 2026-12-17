@@ -31,7 +31,8 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({
       tabIndex={0}
       onClick={() => onSelect(channel)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        const code = e.keyCode || e.which || 0;
+        if (e.key === 'Enter' || e.key === ' ' || code === 13 || code === 23 || code === 66) {
           e.preventDefault();
           onSelect(channel);
         }

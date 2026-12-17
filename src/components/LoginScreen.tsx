@@ -92,8 +92,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
     }
   }, []);
 
-  // Auto-focus first input immediately on load (Smart TV ready)
+  // Auto-focus window and first input immediately on load (Android TV WebView ready)
   useEffect(() => {
+    try {
+      window.focus();
+    } catch {
+      // Ignore
+    }
     const raf = window.requestAnimationFrame(() => focusPrimaryInput('login'));
     const timer = window.setTimeout(() => {
       if (
@@ -133,8 +138,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
       if (!container) return;
 
       const key = e.key;
-      const code = e.keyCode;
-      if (key !== 'Enter' && key !== 'NumpadEnter' && code !== 13 && code !== 23) return;
+      const code = e.keyCode || e.which || 0;
+      if (key !== 'Enter' && key !== 'NumpadEnter' && code !== 13 && code !== 66) {
+        return;
+      }
 
       const activeEl = document.activeElement as HTMLElement | null;
       if (!activeEl || !container.contains(activeEl) || activeEl.tagName !== 'INPUT') return;
