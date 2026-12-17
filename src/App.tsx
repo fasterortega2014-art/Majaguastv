@@ -21,6 +21,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
 import { SmartTVApp } from './components/SmartTVApp';
 import { useGlobalSpatialNavigation } from './hooks/useGlobalSpatialNavigation';
+import { useAutoUpdate } from './hooks/useAutoUpdate';
 
 function SmartTVRoot() {
   const [authReady, setAuthReady] = useState(false);
@@ -34,6 +35,8 @@ function SmartTVRoot() {
   const [usingFirestoreMovies, setUsingFirestoreMovies] = useState(false);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readLocalFavorites());
   const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>(() => readLocalHistory());
+
+  useAutoUpdate();
 
   useEffect(() => {
     testConnection();

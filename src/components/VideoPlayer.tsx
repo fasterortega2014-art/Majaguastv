@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import type { Channel, PlanTier } from '../types/tv';
 import { PLAN_RANK } from '../types/tv';
-import { ARTWORK_ASSETS } from '../lib/defaultChannels';
+import { BRAND_LOGO_PATH, getChannelLlaneroScene } from '../lib/defaultChannels';
 
 interface VideoPlayerProps {
   channel: Channel | null;
@@ -278,18 +278,31 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         />
       )}
 
-      {/* Channel artwork backdrop shown while loading, locked, or offline */}
-      {(isLocked || streamState !== 'playing') && (
+      {/* Varied Las Majaguas & Llanero channel artwork backdrop shown while loading, locked, or offline */}
+      {(isLocked || streamState !== 'playing') && (() => {
+        const scene = getChannelLlaneroScene(channel);
+        return (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#07110E]">
           <img
-            src={channel.artworkUrl || ARTWORK_ASSETS.llanosHorizon}
-            alt={channel.name}
+            src={scene.src}
+            alt={`${scene.label} — ${channel.name}`}
             referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover opacity-40"
+            className="absolute inset-0 w-full h-full object-cover opacity-50"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-[#07110E]/68 to-black/55" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-[#07110E]/60 to-black/50" />
 
           <div className="relative z-10 text-center px-6 max-w-md space-y-4">
+            <div className="space-y-1">
+              <img
+                src={BRAND_LOGO_PATH}
+                alt="Majaguas.net16"
+                referrerPolicy="no-referrer"
+                className="h-12 w-auto object-contain mx-auto opacity-90 drop-shadow-[0_3px_14px_rgba(0,0,0,0.9)]"
+              />
+              <p className="text-[11px] font-medium text-amber-200/85 tracking-wide">
+                {scene.label} · Portuguesa
+              </p>
+            </div>
             {isLocked ? (
               <>
                 <div className="w-12 h-12 rounded-xl bg-white/10 border border-white/15 mx-auto flex items-center justify-center text-amber-400">
@@ -341,7 +354,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Broadcast OSD & Controls Overlay (Auto-hides cleanly after 4s inactivity; zero volume slider) */}
       <div

@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
             settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
             settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
             }
@@ -52,6 +53,7 @@ public class MainActivity extends Activity {
 
             setContentView(webView);
             webView.requestFocus();
+            webView.clearCache(true);
             webView.loadUrl(APP_URL);
         } catch (Throwable e) {
             showErrorOnScreen(e);

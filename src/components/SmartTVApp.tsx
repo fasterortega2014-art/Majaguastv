@@ -27,6 +27,7 @@ import { ARTWORK_ASSETS, BRAND_LOGO_PATH } from '../lib/defaultChannels';
 import { VideoPlayer } from './VideoPlayer';
 import { VodPlayer } from './VodPlayer';
 import { ChannelCard } from './ChannelCard';
+import { ChannelCoverArtwork } from './ChannelCoverArtwork';
 import { AdminPanel } from './AdminPanel';
 import { PWAInstallButton } from './PWAInstallButton';
 import { focusFirstInteractiveElement } from '../hooks/useGlobalSpatialNavigation';
@@ -74,7 +75,6 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const [hudVisible, setHudVisible] = useState<boolean>(true);
   const [channelDrawerOpen, setChannelDrawerOpen] = useState<boolean>(false);
   const [zapBannerChannel, setZapBannerChannel] = useState<Channel | null>(null);
-  const [failedLogos, setFailedLogos] = useState<Record<string, boolean>>({});
 
   const dialTimerRef = useRef<number | null>(null);
   const hudTimerRef = useRef<number | null>(null);
@@ -594,20 +594,8 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
           aria-live="polite"
           className="fixed top-6 right-6 z-50 max-w-md rounded-2xl bg-[#07110E]/86 backdrop-blur-2xl border border-emerald-400/45 px-5 py-3.5 shadow-[0_18px_50px_rgba(0,0,0,0.8)] pointer-events-none flex items-center gap-4"
         >
-          <div className="w-14 h-10 rounded-lg overflow-hidden bg-[#0E1C17] border border-white/10 shrink-0 flex items-center justify-center">
-            {zapBannerChannel.artworkUrl && !failedLogos[zapBannerChannel.id] ? (
-              <img
-                src={zapBannerChannel.artworkUrl}
-                alt={zapBannerChannel.name}
-                referrerPolicy="no-referrer"
-                onError={() =>
-                  setFailedLogos((prev) => ({ ...prev, [zapBannerChannel.id]: true }))
-                }
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <Tv className="w-5 h-5 text-emerald-400" />
-            )}
+          <div className="w-28 h-16 rounded-lg overflow-hidden bg-[#0E1C17] border border-amber-200/25 shrink-0 shadow-md">
+            <ChannelCoverArtwork channel={zapBannerChannel} variant="banner" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-xs">
@@ -663,23 +651,33 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                 role="dialog"
                 aria-modal="true"
                 aria-label="Lista rápida de canales"
-                className="relative z-10 w-[390px] sm:w-[440px] max-w-[92vw] h-full bg-[#07110E]/82 backdrop-blur-2xl border-r border-white/15 shadow-[24px_0_70px_rgba(0,0,0,0.85)] flex flex-col"
+                className="relative z-10 w-[420px] sm:w-[490px] max-w-[94vw] h-full bg-[#07110E]/86 backdrop-blur-2xl border-r border-amber-200/18 shadow-[24px_0_70px_rgba(0,0,0,0.88)] flex flex-col"
               >
-                {/* Drawer Header */}
-                <div className="px-5 py-4 border-b border-white/12 flex items-center justify-between gap-3 bg-black/35">
-                  <div>
-                    <h2 className="font-display text-lg font-bold text-white leading-tight">
-                      Canales en Vivo
-                    </h2>
-                    <p className="text-xs text-slate-300/85 font-mono tabular-nums mt-0.5">
-                      {filteredChannels.length} de {playableChannels.length} canales · {currentClock}
-                    </p>
+                {/* Drawer Header with Transparent Majaguas Branding */}
+                <div className="px-5 py-4 border-b border-amber-200/14 flex items-center justify-between gap-3 bg-gradient-to-r from-[#0C1D14]/90 via-[#09150F]/80 to-black/45">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {!logoError && (
+                      <img
+                        src={BRAND_LOGO_PATH}
+                        alt="Majaguas.net16"
+                        referrerPolicy="no-referrer"
+                        className="h-9 w-auto object-contain shrink-0 drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <h2 className="font-display text-lg font-bold text-white leading-tight truncate">
+                        Canales en Vivo
+                      </h2>
+                      <p className="text-xs text-amber-200/80 font-mono tabular-nums mt-0.5 truncate">
+                        {filteredChannels.length} de {playableChannels.length} canales · {currentClock}
+                      </p>
+                    </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setChannelDrawerOpen(false)}
                     aria-label="Cerrar lista de canales"
-                    className="tv-focus w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                    className="tv-focus w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -734,7 +732,6 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                       const isSelected = ch.id === activeChannel?.id;
                       const isFav = favoriteIds.includes(ch.id);
                       const locked = PLAN_RANK[session.plan] < PLAN_RANK[ch.minPlan];
-                      const hasArtwork = Boolean(ch.artworkUrl) && !failedLogos[ch.id];
 
                       return (
                         <button
@@ -744,29 +741,19 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                           onClick={() =>
                             selectChannel(ch, { showZapBanner: true, closeDrawer: true })
                           }
-                          className={`tv-focus tv-rail-item w-full p-2.5 rounded-xl text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                          className={`tv-focus tv-rail-item group w-full p-2 rounded-xl text-left flex items-center gap-3.5 transition-colors cursor-pointer ${
                             isSelected
-                              ? 'bg-emerald-500/22 border border-emerald-400/50 text-white'
-                              : 'bg-white/[0.04] hover:bg-white/[0.1] border border-transparent text-slate-100'
+                              ? 'bg-emerald-500/22 border border-emerald-400/55 text-white shadow-lg shadow-black/30'
+                              : 'bg-white/[0.045] hover:bg-white/[0.11] border border-amber-200/10 hover:border-amber-200/25 text-slate-100'
                           }`}
                         >
-                          {/* Channel Logo / Artwork Thumbnail */}
-                          <div className="relative w-14 h-10 rounded-lg overflow-hidden bg-[#0D1B16] border border-white/10 shrink-0 flex items-center justify-center">
-                            {hasArtwork ? (
-                              <img
-                                src={ch.artworkUrl}
-                                alt={ch.name}
-                                referrerPolicy="no-referrer"
-                                onError={() =>
-                                  setFailedLogos((prev) => ({ ...prev, [ch.id]: true }))
-                                }
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#14291F] to-[#08120E]">
-                                <Tv className="w-4 h-4 text-amber-300/85" />
-                              </div>
-                            )}
+                          {/* Varied Las Majaguas & Llanero Scenic Cover + Transparent Majaguas Logo */}
+                          <div
+                            className={`relative w-28 h-16 rounded-lg overflow-hidden shrink-0 border shadow-md ${
+                              isSelected ? 'border-emerald-400/70' : 'border-amber-200/20'
+                            }`}
+                          >
+                            <ChannelCoverArtwork channel={ch} variant="thumb" />
                           </div>
 
                           {/* Channel Number, Name & Current Program */}
@@ -1021,11 +1008,18 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                             isCurrent ? 'bg-[#6BBF1A]/15' : 'hover:bg-white/[0.04]'
                           }`}
                         >
-                          <td className="py-3.5 px-4 whitespace-nowrap">
-                            <span className="font-mono tabular-nums text-xs font-semibold text-[#85E62E] mr-2.5">
-                              {String(ch.number).padStart(3, '0')}
-                            </span>
-                            <span className="font-medium text-white">{ch.name}</span>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <div className="flex items-center gap-3">
+                              <div className="w-20 h-11 rounded-md overflow-hidden border border-amber-200/20 shrink-0">
+                                <ChannelCoverArtwork channel={ch} variant="thumb" showLocationLabel={false} />
+                              </div>
+                              <div>
+                                <span className="font-mono tabular-nums text-xs font-semibold text-[#85E62E] mr-2">
+                                  {String(ch.number).padStart(3, '0')}
+                                </span>
+                                <span className="font-medium text-white">{ch.name}</span>
+                              </div>
+                            </div>
                           </td>
                           <td className="py-3.5 px-4 text-xs text-amber-200/85 whitespace-nowrap">
                             {ch.category} · {ch.quality}
@@ -1124,9 +1118,12 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                           key={item.channelId}
                           type="button"
                           onClick={() => selectChannel(ch, { jumpToLive: true })}
-                          className="tv-focus rounded-xl bg-[#0D1B16]/82 backdrop-blur-sm border border-amber-200/14 hover:border-amber-300/40 p-4 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                          className="tv-focus group rounded-xl bg-[#0D1B16]/82 backdrop-blur-sm border border-amber-200/14 hover:border-amber-300/40 p-3 text-left flex items-center gap-3 transition-colors cursor-pointer"
                         >
-                          <div className="min-w-0">
+                          <div className="w-20 h-11 rounded-lg overflow-hidden border border-amber-200/20 shrink-0">
+                            <ChannelCoverArtwork channel={ch} variant="thumb" showLocationLabel={false} />
+                          </div>
+                          <div className="min-w-0 flex-1">
                             <p className="font-mono tabular-nums text-xs text-[#85E62E]">
                               CH {String(ch.number).padStart(3, '0')}
                             </p>

@@ -5,6 +5,19 @@ export const BRAND_LOGO_PATH = '/assets/majaguas-logo-transparent.png';
 export const ARTWORK_ASSETS = {
   llanosBackdrop: '/src/assets/images/llanos_sunset_backdrop_1797475745563.jpg',
   llanosHorizon: '/src/assets/images/llanos_twilight_horizon_1797475745696.jpg',
+  centralAzucareroMajaguas: '/src/assets/images/central_azucarero_majaguas_1797520453325.jpg',
+  embalseRiegoMajaguas: '/src/assets/images/embalse_riego_majaguas_1797520646714.jpg',
+  sectorLaEsperanza: '/src/assets/images/sector_la_esperanza_1797520648675.jpg',
+  sectorTocuyanoSantafe: '/src/assets/images/sector_tocuyano_santafe_1797520649527.jpg',
+  sectorApizaMasato: '/src/assets/images/sector_apiza_masato_1797520650140.jpg',
+  sectorAlgarrobito: '/src/assets/images/sector_algarrobito_1797520649074.jpg',
+  sectorQuebradaHonda: '/src/assets/images/sector_quebrada_honda_1797520652473.jpg',
+  llanoVacasAmanecer: '/src/assets/images/llano_vacas_amanecer_1797520150284.jpg',
+  llanoSiembrasMaiz: '/src/assets/images/llano_siembras_maiz_1797520151458.jpg',
+  llanoArrozalesVerdes: '/src/assets/images/llano_arrozales_verdes_1797520154229.jpg',
+  llanoGanadoAtardecer: '/src/assets/images/llano_ganado_atardecer_1797520154039.jpg',
+  llanoCaballoHato: '/src/assets/images/llano_caballo_hato_1797520153207.jpg',
+  llanoEsteroPalmeras: '/src/assets/images/llano_estero_palmeras_1797520159969.jpg',
   heroBackdrop: '/src/assets/images/tv_hero_cinema_backdrop_1797427829071.jpg',
   sports: '/src/assets/images/channel_sports_live_1797427831684.jpg',
   cinema: '/src/assets/images/channel_cinema_hd_1797427831847.jpg',
@@ -12,6 +25,60 @@ export const ARTWORK_ASSETS = {
   nature: '/src/assets/images/channel_nature_4k_1797427833430.jpg',
   kids: '/src/assets/images/channel_kids_family_1797427831356.jpg',
 } as const;
+
+export interface LlaneroCoverScene {
+  src: string;
+  label: string;
+}
+
+/**
+ * Curated gallery of 15 unique Venezuelan Llanos & Las Majaguas community scenes
+ * (Central Azucarero Las Majaguas / Santa Elena, Sistema de Riego Las Majaguas,
+ * La Esperanza, Tocuyano, Santa Fe, Apiza, Masato, Algarrobito, Quebrada Honda,
+ * plus cattle, crops, llanero ranch & moriche palm esteros).
+ */
+export const LLANERO_CHANNEL_COVERS: readonly LlaneroCoverScene[] = [
+  { src: ARTWORK_ASSETS.centralAzucareroMajaguas, label: 'Central Las Majaguas' },
+  { src: ARTWORK_ASSETS.embalseRiegoMajaguas, label: 'Riego Las Majaguas' },
+  { src: ARTWORK_ASSETS.sectorLaEsperanza, label: 'La Esperanza' },
+  { src: ARTWORK_ASSETS.sectorTocuyanoSantafe, label: 'Tocuyano' },
+  { src: ARTWORK_ASSETS.llanoVacasAmanecer, label: 'Santa Fe' },
+  { src: ARTWORK_ASSETS.sectorApizaMasato, label: 'Apiza' },
+  { src: ARTWORK_ASSETS.llanoArrozalesVerdes, label: 'Masato' },
+  { src: ARTWORK_ASSETS.sectorAlgarrobito, label: 'Algarrobito' },
+  { src: ARTWORK_ASSETS.sectorQuebradaHonda, label: 'Quebrada Honda' },
+  { src: ARTWORK_ASSETS.llanoSiembrasMaiz, label: 'Siembras del Llano' },
+  { src: ARTWORK_ASSETS.llanoGanadoAtardecer, label: 'Ganado en el Estero' },
+  { src: ARTWORK_ASSETS.llanoCaballoHato, label: 'Hato Llanero' },
+  { src: ARTWORK_ASSETS.llanoEsteroPalmeras, label: 'Estero y Palmeras' },
+  { src: ARTWORK_ASSETS.llanosBackdrop, label: 'Atardecer Llanero' },
+  { src: ARTWORK_ASSETS.llanosHorizon, label: 'Llano de Portuguesa' },
+] as const;
+
+export function getChannelLlaneroScene(
+  channel: Pick<Channel, 'id' | 'number' | 'name'>
+): LlaneroCoverScene {
+  if (Number.isFinite(channel.number) && channel.number > 0) {
+    const idx =
+      (((channel.number - 101) % LLANERO_CHANNEL_COVERS.length) +
+        LLANERO_CHANNEL_COVERS.length) %
+      LLANERO_CHANNEL_COVERS.length;
+    return LLANERO_CHANNEL_COVERS[idx];
+  }
+  const key = channel.id || channel.name || 'majaguas';
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) | 0;
+  }
+  return LLANERO_CHANNEL_COVERS[Math.abs(hash) % LLANERO_CHANNEL_COVERS.length];
+}
+
+export function getChannelLlaneroCover(
+  channel: Pick<Channel, 'id' | 'number' | 'name'>
+): string {
+  return getChannelLlaneroScene(channel).src;
+}
+
 
 /**
  * Curated lineup of 22 live Spanish-language free-to-air & official FAST HLS (.m3u8) channels
