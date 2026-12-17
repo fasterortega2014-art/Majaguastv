@@ -32,9 +32,12 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
 
-      - name: Build Android TV APK
+      - name: Generate Gradle Wrapper and Build Auto-Signed Debug APK
         working-directory: android-tv
-        run: gradle assembleDebug --no-daemon
+        run: |
+          gradle wrapper --gradle-version 8.9 --no-daemon
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
 
       - name: Prepare APK filename
         run: |
