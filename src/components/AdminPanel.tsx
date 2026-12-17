@@ -18,6 +18,7 @@ import {
   Film,
   RefreshCw,
   Megaphone,
+  Radio,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -30,11 +31,13 @@ import {
   type Movie,
   type MovieGenre,
   type PlanTier,
+  type RadioStation,
   type Subscriber,
   type SubscriberStatus,
   type VideoQuality,
 } from '../types/tv';
 import { BroadcastAdminTab } from './BroadcastAdminTab';
+import { RadioAdminTab } from './RadioAdminTab';
 import {
   listSubscribersAdmin,
   createSubscriberRecord,
@@ -67,10 +70,12 @@ interface AdminPanelProps {
   usingFirestoreChannels: boolean;
   movies: Movie[];
   usingFirestoreMovies: boolean;
+  radios: RadioStation[];
+  usingFirestoreRadios: boolean;
   broadcasts: BroadcastMessage[];
 }
 
-type AdminTab = 'subscribers' | 'channels' | 'movies' | 'broadcasts' | 'setup';
+type AdminTab = 'subscribers' | 'channels' | 'movies' | 'radios' | 'broadcasts' | 'setup';
 
 const ARTWORK_PRESETS = [
   { label: 'Horizonte del Llano (Predeterminado)', value: '' },
@@ -88,6 +93,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   usingFirestoreChannels,
   movies,
   usingFirestoreMovies,
+  radios,
+  usingFirestoreRadios,
   broadcasts,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('subscribers');
@@ -905,6 +912,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('radios')}
+          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'radios'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Radio className="w-4 h-4" />
+          Radio FM
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('broadcasts')}
           className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'broadcasts'
@@ -1414,7 +1433,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </section>
       )}
 
-      {/* TAB 4: REAL-TIME BROADCASTS & LOCAL BUSINESS ADS */}
+      {/* TAB 4A: PORTUGUESA & LLANERA FM RADIO STATIONS */}
+      {activeTab === 'radios' && (
+        <RadioAdminTab
+          radios={radios}
+          usingFirestoreRadios={usingFirestoreRadios}
+          onBanner={setBanner}
+        />
+      )}
+
+      {/* TAB 4B: REAL-TIME BROADCASTS & LOCAL BUSINESS ADS */}
       {activeTab === 'broadcasts' && (
         <BroadcastAdminTab broadcasts={broadcasts} onBanner={setBanner} />
       )}

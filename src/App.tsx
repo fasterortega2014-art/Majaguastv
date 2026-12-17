@@ -11,16 +11,24 @@ import {
   subscribeBroadcasts,
   subscribeChannels,
   subscribeMovies,
+  subscribeRadios,
   subscribeSubscriberForUid,
   toggleUserFavorite,
   writeLocalFavorites,
   writeLocalHistory,
 } from './lib/tvService';
-import { ARTWORK_ASSETS, DEFAULT_CHANNELS, DEFAULT_MOVIES, BRAND_LOGO_PATH } from './lib/defaultChannels';
+import {
+  ARTWORK_ASSETS,
+  DEFAULT_CHANNELS,
+  DEFAULT_MOVIES,
+  DEFAULT_RADIO_STATIONS,
+  BRAND_LOGO_PATH,
+} from './lib/defaultChannels';
 import type {
   BroadcastMessage,
   Channel,
   Movie,
+  RadioStation,
   Subscriber,
   ViewerSession,
   WatchHistoryItem,
@@ -41,6 +49,8 @@ function SmartTVRoot() {
   const [usingFirestoreChannels, setUsingFirestoreChannels] = useState(false);
   const [movies, setMovies] = useState<Movie[]>(DEFAULT_MOVIES);
   const [usingFirestoreMovies, setUsingFirestoreMovies] = useState(false);
+  const [radios, setRadios] = useState<RadioStation[]>(DEFAULT_RADIO_STATIONS);
+  const [usingFirestoreRadios, setUsingFirestoreRadios] = useState(false);
   const [broadcasts, setBroadcasts] = useState<BroadcastMessage[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readLocalFavorites());
   const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>(() => readLocalHistory());
@@ -205,6 +215,34 @@ function SmartTVRoot() {
       },
       () => {
         setBroadcasts([]);
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, firebaseUser?.uid, session?.isAdmin, isApprovedViewer]);
+
+  // Subscribe to Firestore Portuguesa & Llanera radio stations for approved viewers
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !session || !isApprovedViewer) {
+      setRadios(DEFAULT_RADIO_STATIONS);
+      setUsingFirestoreRadios(false);
+      return;
+    }
+
+    const unsubscribe = subscribeRadios(
+      session.isAdmin,
+      (remoteRadios) => {
+        if (remoteRadios.length > 0) {
+          setRadios(remoteRadios);
+          setUsingFirestoreRadios(true);
+        } else {
+          setRadios(DEFAULT_RADIO_STATIONS);
+          setUsingFirestoreRadios(false);
+        }
+      },
+      () => {
+        setRadios(DEFAULT_RADIO_STATIONS);
+        setUsingFirestoreRadios(false);
       }
     );
 
@@ -409,6 +447,8 @@ function SmartTVRoot() {
       usingFirestoreChannels={usingFirestoreChannels}
       movies={movies}
       usingFirestoreMovies={usingFirestoreMovies}
+      radios={radios}
+      usingFirestoreRadios={usingFirestoreRadios}
       broadcasts={broadcasts}
       favoriteIds={favoriteIds}
       watchHistory={watchHistory}

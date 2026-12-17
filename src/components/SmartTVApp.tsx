@@ -11,6 +11,8 @@ import {
   Film,
   X,
   ListVideo,
+  RotateCcw,
+  CalendarClock,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -21,6 +23,7 @@ import {
   type ChannelCategory,
   type Movie,
   type MovieGenre,
+  type RadioStation,
   type ViewerSession,
   type WatchHistoryItem,
 } from '../types/tv';
@@ -30,11 +33,12 @@ import { VodPlayer } from './VodPlayer';
 import { ChannelCard } from './ChannelCard';
 import { ChannelCoverArtwork } from './ChannelCoverArtwork';
 import { AdminPanel } from './AdminPanel';
+import { RadioSection } from './RadioSection';
 import { LiveBroadcastOverlay } from './LiveBroadcastOverlay';
 import { PWAInstallButton } from './PWAInstallButton';
 import { focusFirstInteractiveElement } from '../hooks/useGlobalSpatialNavigation';
 
-type NavSection = 'live' | 'movies' | 'epg' | 'favorites' | 'account' | 'admin';
+type NavSection = 'live' | 'movies' | 'radio' | 'epg' | 'favorites' | 'account' | 'admin';
 
 interface SmartTVAppProps {
   session: ViewerSession;
@@ -42,6 +46,8 @@ interface SmartTVAppProps {
   usingFirestoreChannels: boolean;
   movies: Movie[];
   usingFirestoreMovies: boolean;
+  radios: RadioStation[];
+  usingFirestoreRadios: boolean;
   broadcasts: BroadcastMessage[];
   favoriteIds: string[];
   watchHistory: WatchHistoryItem[];
@@ -52,6 +58,23 @@ interface SmartTVAppProps {
 
 const HUD_AUTO_HIDE_MS = 4000;
 const ZAP_BANNER_MS = 3200;
+const LAST_CHANNEL_STORAGE_KEY = 'majaguas_tv_last_channel_v1';
+
+function readSavedChannelId(): string {
+  try {
+    return localStorage.getItem(LAST_CHANNEL_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function getDaysUntilExpiry(expiresAt: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(expiresAt)) return null;
+  const [y, m, d] = expiresAt.split('-').map(Number);
+  const expDate = new Date(y, m - 1, d, 23, 59, 59);
+  const diffMs = expDate.getTime() - Date.now();
+  return Math.ceil(diffMs / 86_400_000);
+}
 
 export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   session,
@@ -59,6 +82,8 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   usingFirestoreChannels,
   movies,
   usingFirestoreMovies,
+  radios,
+  usingFirestoreRadios,
   broadcasts,
   favoriteIds,
   watchHistory,
@@ -71,9 +96,14 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const [selectedGenre, setSelectedGenre] = useState<'Todas' | MovieGenre>('Todas');
   const [activeMovieId, setActiveMovieId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [currentChannelId, setCurrentChannelId] = useState<string>(channels[0]?.id || '');
+  const [currentChannelId, setCurrentChannelId] = useState<string>(
+    () => readSavedChannelId() || channels[0]?.id || ''
+  );
+  const [previousChannelId, setPreviousChannelId] = useState<string | null>(null);
   const [dialBuffer, setDialBuffer] = useState<string>('');
   const [logoError, setLogoError] = useState(false);
+  const [renewalDismissed, setRenewalDismissed] = useState(false);
+  const [clockTick, setClockTick] = useState<number>(() => Date.now());
 
   // Fullscreen Live TV HUD & Translucent Quick-Zap Drawer state
   const [hudVisible, setHudVisible] = useState<boolean>(true);
@@ -95,6 +125,11 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const playableMovies = useMemo(
     () => movies.filter((m) => m.isActive || session.isAdmin),
     [movies, session.isAdmin]
+  );
+
+  const playableRadios = useMemo(
+    () => radios.filter((r) => r.isActive || session.isAdmin),
+    [radios, session.isAdmin]
   );
 
   const activeMovie = useMemo(
@@ -179,9 +214,14 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     return clearHudTimer;
   }, [section, hudVisible, channelDrawerOpen, scheduleHudAutoHide, clearHudTimer]);
 
-  // Cleanup timers on unmount
+  // Keep live digital TV clock ticking every 30s & cleanup timers on unmount
   useEffect(() => {
+    const clockInterval = window.setInterval(() => {
+      setClockTick(Date.now());
+    }, 30_000);
+
     return () => {
+      window.clearInterval(clockInterval);
       if (dialTimerRef.current) window.clearTimeout(dialTimerRef.current);
       if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
       if (zapTimerRef.current) window.clearTimeout(zapTimerRef.current);
@@ -221,7 +261,17 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
 
   const selectChannel = useCallback(
     (channel: Channel, options?: { jumpToLive?: boolean; showZapBanner?: boolean; closeDrawer?: boolean }) => {
-      setCurrentChannelId(channel.id);
+      setCurrentChannelId((prev) => {
+        if (prev && prev !== channel.id) {
+          setPreviousChannelId(prev);
+        }
+        return channel.id;
+      });
+      try {
+        localStorage.setItem(LAST_CHANNEL_STORAGE_KEY, channel.id);
+      } catch {
+        // Ignore storage errors
+      }
       onChannelWatched(channel);
       if (options?.showZapBanner !== false) {
         triggerZapBanner(channel);
@@ -239,6 +289,14 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     },
     [onChannelWatched, triggerZapBanner]
   );
+
+  const recallPreviousChannel = useCallback(() => {
+    if (!previousChannelId) return;
+    const prevChannel = playableChannels.find((c) => c.id === previousChannelId);
+    if (prevChannel && prevChannel.id !== currentChannelId) {
+      selectChannel(prevChannel, { showZapBanner: true, closeDrawer: true });
+    }
+  }, [previousChannelId, playableChannels, currentChannelId, selectChannel]);
 
   const stepChannel = useCallback(
     (delta: 1 | -1) => {
@@ -385,6 +443,12 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
           showHudTemporarily(true);
           return;
         }
+        if (isBackOrEscape && previousChannelId) {
+          e.preventDefault();
+          e.stopPropagation();
+          recallPreviousChannel();
+          return;
+        }
         return;
       }
 
@@ -414,8 +478,10 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     channelDrawerOpen,
     dialBuffer,
     playableChannels,
+    previousChannelId,
     stepChannel,
     selectChannel,
+    recallPreviousChannel,
     showHudTemporarily,
     scheduleHudAutoHide,
   ]);
@@ -442,22 +508,43 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     ? [
         { id: 'live', label: 'En Vivo' },
         { id: 'movies', label: 'Películas' },
+        { id: 'radio', label: 'Radio FM' },
         { id: 'epg', label: 'Guía EPG' },
-        { id: 'account', label: 'Mi Cuenta' },
         { id: 'admin', label: 'Panel ISP' },
       ]
     : [
         { id: 'live', label: 'En Vivo' },
         { id: 'movies', label: 'Películas' },
+        { id: 'radio', label: 'Radio FM' },
         { id: 'epg', label: 'Guía EPG' },
         { id: 'favorites', label: 'Favoritos' },
         { id: 'account', label: 'Mi Cuenta' },
       ];
 
-  const currentClock = new Intl.DateTimeFormat('es-VE', {
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date());
+  const currentClock = useMemo(
+    () =>
+      new Intl.DateTimeFormat('es-VE', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(clockTick)),
+    [clockTick]
+  );
+
+  const daysUntilExpiry = useMemo(
+    () => (session.isAdmin ? null : getDaysUntilExpiry(session.expiresAt)),
+    [session.isAdmin, session.expiresAt]
+  );
+  const showRenewalReminder =
+    !session.isAdmin &&
+    !renewalDismissed &&
+    daysUntilExpiry !== null &&
+    daysUntilExpiry >= 0 &&
+    daysUntilExpiry <= 5;
+
+  const previousChannelObj = useMemo(
+    () => (previousChannelId ? playableChannels.find((c) => c.id === previousChannelId) || null : null),
+    [previousChannelId, playableChannels]
+  );
 
   const isLiveFullscreen = section === 'live';
   const showTopHeader = !isLiveFullscreen || (hudVisible && !channelDrawerOpen);
@@ -560,6 +647,22 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
           {/* Zone 3: Quick Actions */}
           <div className="shrink-0 flex items-center gap-2.5">
             {isLiveFullscreen && (
+              <span className="hidden lg:inline font-mono tabular-nums text-xs text-amber-200/90 pr-1">
+                {currentClock}
+              </span>
+            )}
+            {isLiveFullscreen && previousChannelObj && (
+              <button
+                type="button"
+                onClick={recallPreviousChannel}
+                title={`Volver a CH ${previousChannelObj.number} ${previousChannelObj.name}`}
+                className="tv-focus h-9 px-3 rounded-lg bg-white/10 hover:bg-white/16 border border-white/15 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-amber-300" />
+                <span className="hidden xl:inline">CH {previousChannelObj.number}</span>
+              </button>
+            )}
+            {isLiveFullscreen && (
               <button
                 type="button"
                 onClick={() => setChannelDrawerOpen(true)}
@@ -619,6 +722,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               {zapBannerChannel.name}
             </p>
             <p className="text-xs text-slate-300 truncate">{zapBannerChannel.currentProgram}</p>
+            <p className="text-[11px] font-mono tabular-nums text-slate-400 mt-0.5">{currentClock}</p>
           </div>
         </div>
       )}
@@ -1233,6 +1337,9 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
             </section>
           )}
 
+          {/* VIEW 4B: PORTUGUESA & LLANERA FM RADIO */}
+          {section === 'radio' && <RadioSection stations={playableRadios} />}
+
           {/* VIEW 5: ISP ADMIN CONSOLE */}
           {section === 'admin' && session.isAdmin && (
             <AdminPanel
@@ -1240,10 +1347,40 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               usingFirestoreChannels={usingFirestoreChannels}
               movies={movies}
               usingFirestoreMovies={usingFirestoreMovies}
+              radios={radios}
+              usingFirestoreRadios={usingFirestoreRadios}
               broadcasts={broadcasts}
             />
           )}
         </main>
+      )}
+
+      {/* DISCREET ISP RENEWAL REMINDER (5 DAYS BEFORE EXPIRY) */}
+      {showRenewalReminder && (
+        <div
+          role="status"
+          className="fixed bottom-5 left-5 z-50 max-w-xs rounded-xl bg-[#1A1408]/92 backdrop-blur-xl border border-amber-400/45 px-3.5 py-2.5 shadow-[0_14px_38px_rgba(0,0,0,0.82)] flex items-start gap-2.5"
+        >
+          <CalendarClock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="text-xs font-semibold text-amber-200">
+              {daysUntilExpiry === 0
+                ? 'Tu mensualidad vence hoy'
+                : `Tu mensualidad vence en ${daysUntilExpiry} día${daysUntilExpiry === 1 ? '' : 's'}`}
+            </p>
+            <p className="text-[11px] text-slate-200/90 leading-snug">
+              Contrato <span className="font-mono">{session.contractCode}</span> · Renueva a tiempo con Majaguas.net16 C.A para seguir disfrutando sin cortes.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRenewalDismissed(true)}
+            aria-label="Cerrar recordatorio"
+            className="tv-focus text-amber-200/70 hover:text-white cursor-pointer p-0.5"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )}
 
       {/* REAL-TIME ON-SCREEN ISP BROADCASTS & LOCAL BUSINESS ADS */}

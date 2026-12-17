@@ -364,16 +364,33 @@
           "type": "string",
           "maxLength": 80
         },
+        "whatsappNumber": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Optional WhatsApp phone number to render a scannable QR code directly on TV ads"
+        },
         "mediaUrl": {
           "type": "string",
           "maxLength": 512
         },
         "position": {
           "type": "string",
-          "enum": ["right", "left", "bottom", "top"]
+          "enum": ["bottom-right", "bottom-left", "top-right", "top-left", "right", "left", "bottom", "top"]
         },
         "durationSec": {
           "type": "number"
+        },
+        "scheduleMode": {
+          "type": "string",
+          "enum": ["manual", "daily_times", "interval"]
+        },
+        "scheduleTimes": {
+          "type": "array",
+          "description": "Up to 6 daily HH:mm local broadcast times (e.g. 08:30, 13:00, 20:00)"
+        },
+        "repeatEveryMin": {
+          "type": "number",
+          "description": "Repeat interval in minutes (0 or 15-720) when scheduleMode is interval"
         },
         "isActive": {
           "type": "boolean"
@@ -411,12 +428,78 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RadioStation": {
+      "title": "Local & Llanera FM Radio Station",
+      "description": "Live online radio stream from Portuguesa, Venezuela and Llanera music stations managed by Majaguas.net16 C.A.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "frequency": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "genre": {
+          "type": "string",
+          "enum": ["Llanera", "Portuguesa FM", "Noticias", "Romantica", "Tropical", "Variada"]
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "streamUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 512,
+          "pattern": "^https?://.+"
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "frequency",
+        "city",
+        "genre",
+        "tagline",
+        "streamUrl",
+        "coverUrl",
+        "sortOrder",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/Admin" },
-      "description": "ISP administrators authorized to manage channels, movies, broadcasts, and subscribers."
+      "description": "ISP administrators authorized to manage channels, movies, broadcasts, radios, and subscribers."
     },
     "/channels/{channelId}": {
       "schema": { "$ref": "#/entities/Channel" },
@@ -428,7 +511,11 @@
     },
     "/broadcasts/{broadcastId}": {
       "schema": { "$ref": "#/entities/Broadcast" },
-      "description": "Real-time announcements, scrolling tickers, side product images, and video ads broadcast to subscribers."
+      "description": "Real-time announcements, scrolling tickers, corner product images with WhatsApp QR, and video ads broadcast to subscribers."
+    },
+    "/radios/{radioId}": {
+      "schema": { "$ref": "#/entities/RadioStation" },
+      "description": "Live local Portuguesa FM and Venezuelan Llanera music radio stations."
     },
     "/subscribers/{subscriberId}": {
       "schema": { "$ref": "#/entities/Subscriber" },

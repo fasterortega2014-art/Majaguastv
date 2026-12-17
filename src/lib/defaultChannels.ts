@@ -1,4 +1,11 @@
-import type { Channel, ChannelCategory, Movie, PlanTier, VideoQuality } from '../types/tv';
+import type {
+  Channel,
+  ChannelCategory,
+  Movie,
+  PlanTier,
+  RadioStation,
+  VideoQuality,
+} from '../types/tv';
 
 export const BRAND_LOGO_PATH = '/assets/majaguas-logo-transparent.png';
 
@@ -855,3 +862,94 @@ export function parseM3UPlaylistDetailed(
 export function parseM3UPlaylist(rawText: string, startingNumber = 810): ParsedM3UChannel[] {
   return parseM3UPlaylistDetailed(rawText, startingNumber).channels;
 }
+
+/**
+ * Curated live HTTPS radio stations from Portuguesa, Venezuela & Música Llanera 24/7
+ * (Guanare, Acarigua / Araure, and the Venezuelan Llanos).
+ */
+export const DEFAULT_RADIO_STATIONS: RadioStation[] = [
+  {
+    id: 'radio-desafio-1071',
+    name: 'Desafío 107.1 FM',
+    frequency: '107.1 FM',
+    city: 'Guanare, Portuguesa',
+    genre: 'Llanera',
+    tagline: 'La Radio del Talento Nacional · Música llanera y folklore criollo en vivo',
+    streamUrl: 'https://laradiossl.online:10052/',
+    coverUrl: ARTWORK_ASSETS.llanoCaballoHato,
+    sortOrder: 1,
+    isActive: true,
+  },
+  {
+    id: 'radio-desafio-941',
+    name: 'Desafío 94.1 FM',
+    frequency: '94.1 FM',
+    city: 'Acarigua / Araure, Portuguesa',
+    genre: 'Llanera',
+    tagline: 'Música recia, pasajes llaneros y talento venezolano desde Portuguesa',
+    streamUrl: 'https://laradiossl.online:10185/',
+    coverUrl: ARTWORK_ASSETS.centralAzucareroMajaguas,
+    sortOrder: 2,
+    isActive: true,
+  },
+  {
+    id: 'radio-musica-llanera-247',
+    name: 'Música Llanera Radio',
+    frequency: 'Online HD',
+    city: 'Llanos de Venezuela',
+    genre: 'Llanera',
+    tagline: 'Joropo, arpa, cuatro y maracas las 24 horas para todo el llano',
+    streamUrl: 'https://stream.zeno.fm/argvd4zebvxuv',
+    coverUrl: ARTWORK_ASSETS.llanoEsteroPalmeras,
+    sortOrder: 3,
+    isActive: true,
+  },
+  {
+    id: 'radio-guanarena-983',
+    name: 'Guanareña 98.3 FM',
+    frequency: '98.3 FM',
+    city: 'Guanare, Portuguesa',
+    genre: 'Portuguesa FM',
+    tagline: 'Información local, éxitos latinos y programación familiar de Portuguesa',
+    streamUrl: 'https://laradiossl.online:10175/',
+    coverUrl: ARTWORK_ASSETS.embalseRiegoMajaguas,
+    sortOrder: 4,
+    isActive: true,
+  },
+  {
+    id: 'radio-espectaculo-1007',
+    name: 'Espectáculo 100.7 FM',
+    frequency: '100.7 FM',
+    city: 'Portuguesa',
+    genre: 'Variada',
+    tagline: 'La Super Radio · Éxitos del momento, variedades y entretenimiento',
+    streamUrl: 'https://laradiossl.online:10583/',
+    coverUrl: ARTWORK_ASSETS.sectorLaEsperanza,
+    sortOrder: 5,
+    isActive: true,
+  },
+  {
+    id: 'radio-rmt-pasion',
+    name: 'RMT Pasión FM',
+    frequency: 'Portuguesa FM',
+    city: 'Portuguesa',
+    genre: 'Romantica',
+    tagline: 'Baladas, románticas y clásicos inolvidables de todos los tiempos',
+    streamUrl: 'https://laradiossl.online:10144/',
+    coverUrl: ARTWORK_ASSETS.llanosBackdrop,
+    sortOrder: 6,
+    isActive: true,
+  },
+  {
+    id: 'radio-vibra-portuguesa',
+    name: 'Vibra FM Portuguesa',
+    frequency: 'Portuguesa FM',
+    city: 'Acarigua, Portuguesa',
+    genre: 'Tropical',
+    tagline: 'Ritmo tropical, salsa, merengue y éxitos bailables en Portuguesa',
+    streamUrl: 'https://laradiossl.online:10209/',
+    coverUrl: ARTWORK_ASSETS.llanoSiembrasMaiz,
+    sortOrder: 7,
+    isActive: true,
+  },
+];

@@ -24,6 +24,7 @@ import {
 import {
   SCHEMA_LIMITS,
   BROADCAST_LIMITS,
+  RADIO_LIMITS,
   type Channel,
   type Movie,
   type MovieGenre,
@@ -37,6 +38,9 @@ import {
   type BroadcastKind,
   type BroadcastCategory,
   type BroadcastPosition,
+  type BroadcastScheduleMode,
+  type RadioGenre,
+  type RadioStation,
 } from '../types/tv';
 
 const LOCAL_FAVS_KEY = 'majaguas_tv_favorites_v1';
@@ -715,11 +719,27 @@ export interface BroadcastInput {
   title: string;
   message: string;
   contactInfo: string;
+  whatsappNumber?: string;
   mediaUrl: string;
   position: BroadcastPosition;
   durationSec: number;
+  scheduleMode?: BroadcastScheduleMode;
+  scheduleTimes?: string[];
+  repeatEveryMin?: number;
   isActive: boolean;
   broadcastNonce?: number;
+}
+
+function normalizeScheduleTimes(raw?: string[]): string[] {
+  if (!Array.isArray(raw)) return [];
+  const unique = new Set<string>();
+  for (const item of raw) {
+    const cleaned = String(item || '').trim();
+    if (BROADCAST_LIMITS.TIME_REGEX.test(cleaned)) {
+      unique.add(cleaned);
+    }
+  }
+  return Array.from(unique).sort().slice(0, BROADCAST_LIMITS.MAX_DAILY_TIMES);
 }
 
 function normalizeBroadcastPayload(input: BroadcastInput) {
@@ -730,6 +750,10 @@ function normalizeBroadcastPayload(input: BroadcastInput) {
   const safeMessage =
     input.message.trim().slice(0, BROADCAST_LIMITS.MESSAGE_MAX) || safeTitle;
   const safeContact = input.contactInfo.trim().slice(0, BROADCAST_LIMITS.CONTACT_MAX);
+  const safeWhatsapp = (input.whatsappNumber || '')
+    .trim()
+    .replace(/[^\d+\-\s()]/g, '')
+    .slice(0, BROADCAST_LIMITS.WHATSAPP_MAX);
 
   const rawMedia = input.mediaUrl.trim().slice(0, BROADCAST_LIMITS.MEDIA_URL_MAX);
   const safeMedia =
@@ -746,6 +770,26 @@ function normalizeBroadcastPayload(input: BroadcastInput) {
     Math.min(BROADCAST_LIMITS.DURATION_MAX, Math.floor(Number(input.durationSec) || 20))
   );
 
+  const safeScheduleMode: BroadcastScheduleMode =
+    input.scheduleMode === 'daily_times' || input.scheduleMode === 'interval'
+      ? input.scheduleMode
+      : 'manual';
+
+  const safeScheduleTimes =
+    safeScheduleMode === 'daily_times' ? normalizeScheduleTimes(input.scheduleTimes) : [];
+
+  if (safeScheduleMode === 'daily_times' && safeScheduleTimes.length === 0) {
+    throw new Error('Agrega al menos un horario diario válido (ej. 08:30, 13:00, 20:00).');
+  }
+
+  const safeRepeatEveryMin =
+    safeScheduleMode === 'interval'
+      ? Math.max(
+          BROADCAST_LIMITS.REPEAT_MIN,
+          Math.min(BROADCAST_LIMITS.REPEAT_MAX, Math.floor(Number(input.repeatEveryMin) || 120))
+        )
+      : 0;
+
   const safeNonce = Math.max(
     1,
     Math.min(1_000_000, Math.floor(Number(input.broadcastNonce) || 1))
@@ -758,9 +802,13 @@ function normalizeBroadcastPayload(input: BroadcastInput) {
     title: safeTitle,
     message: safeMessage,
     contactInfo: safeContact,
+    whatsappNumber: safeWhatsapp,
     mediaUrl: safeMedia,
     position: input.position,
     durationSec: safeDuration,
+    scheduleMode: safeScheduleMode,
+    scheduleTimes: safeScheduleTimes,
+    repeatEveryMin: safeRepeatEveryMin,
     isActive: Boolean(input.isActive),
     broadcastNonce: safeNonce,
   };
@@ -774,7 +822,7 @@ export function subscribeBroadcasts(
   const path = 'broadcasts';
   const q = isAdminView
     ? query(collection(db, path), limit(40))
-    : query(collection(db, path), where('isActive', '==', true), limit(10));
+    : query(collection(db, path), where('isActive', '==', true), limit(15));
 
   return onSnapshot(
     q,
@@ -785,6 +833,9 @@ export function subscribeBroadcasts(
           const updatedAtVal = data.updatedAt as { toMillis?: () => number } | null | undefined;
           const updatedAtMs =
             typeof updatedAtVal?.toMillis === 'function' ? updatedAtVal.toMillis() : Date.now();
+          const rawMode = String(data.scheduleMode || 'manual');
+          const scheduleMode: BroadcastScheduleMode =
+            rawMode === 'daily_times' || rawMode === 'interval' ? rawMode : 'manual';
           return {
             id: d.id,
             kind: (data.kind as BroadcastKind) || 'ticker',
@@ -793,9 +844,15 @@ export function subscribeBroadcasts(
             title: String(data.title || ''),
             message: String(data.message || ''),
             contactInfo: String(data.contactInfo || ''),
+            whatsappNumber: String(data.whatsappNumber || ''),
             mediaUrl: String(data.mediaUrl || ''),
-            position: (data.position as BroadcastPosition) || 'right',
+            position: (data.position as BroadcastPosition) || 'bottom-right',
             durationSec: Number(data.durationSec || 20),
+            scheduleMode,
+            scheduleTimes: normalizeScheduleTimes(
+              Array.isArray(data.scheduleTimes) ? (data.scheduleTimes as string[]) : []
+            ),
+            repeatEveryMin: Number(data.repeatEveryMin || 0),
             isActive: Boolean(data.isActive),
             broadcastNonce: Number(data.broadcastNonce || 1),
             createdBy: String(data.createdBy || ''),
@@ -882,6 +939,135 @@ export async function removeBroadcast(broadcastId: string): Promise<void> {
   const path = `broadcasts/${broadcastId}`;
   try {
     await deleteDoc(doc(db, 'broadcasts', broadcastId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ------------------------------------------------------------------
+// Local Portuguesa & Llanera Radio Stations (/radios/{radioId})
+// ------------------------------------------------------------------
+export interface RadioStationInput {
+  name: string;
+  frequency: string;
+  city: string;
+  genre: RadioGenre;
+  tagline: string;
+  streamUrl: string;
+  coverUrl: string;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+function normalizeRadioPayload(input: RadioStationInput) {
+  const safeName = input.name.trim().slice(0, RADIO_LIMITS.NAME_MAX);
+  const safeFrequency = input.frequency.trim().slice(0, RADIO_LIMITS.FREQUENCY_MAX);
+  const safeCity = input.city.trim().slice(0, RADIO_LIMITS.CITY_MAX) || 'Portuguesa';
+  const safeTagline = input.tagline.trim().slice(0, RADIO_LIMITS.TAGLINE_MAX);
+  const safeStreamUrl = input.streamUrl.trim().slice(0, RADIO_LIMITS.URL_MAX);
+  const rawCover = input.coverUrl.trim().slice(0, RADIO_LIMITS.URL_MAX);
+  const safeCoverUrl = rawCover === '' || /^(\/|https?:\/\/).+/.test(rawCover) ? rawCover : '';
+
+  if (!safeName) {
+    throw new Error('Escribe el nombre de la emisora.');
+  }
+  if (!/^https?:\/\/.+/.test(safeStreamUrl) || safeStreamUrl.length < 8) {
+    throw new Error('La URL de transmisión de radio debe comenzar por https:// o http://.');
+  }
+
+  return {
+    name: safeName,
+    frequency: safeFrequency,
+    city: safeCity,
+    genre: input.genre,
+    tagline: safeTagline,
+    streamUrl: safeStreamUrl,
+    coverUrl: safeCoverUrl,
+    sortOrder: Math.max(0, Math.min(9999, Math.floor(Number(input.sortOrder) || 1))),
+    isActive: Boolean(input.isActive),
+  };
+}
+
+export function subscribeRadios(
+  isAdminView: boolean,
+  onData: (stations: RadioStation[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'radios';
+  const q = isAdminView
+    ? query(collection(db, path), limit(80))
+    : query(collection(db, path), where('isActive', '==', true), limit(80));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: RadioStation[] = snapshot.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            name: String(data.name || ''),
+            frequency: String(data.frequency || ''),
+            city: String(data.city || 'Portuguesa'),
+            genre: (data.genre as RadioGenre) || 'Llanera',
+            tagline: String(data.tagline || ''),
+            streamUrl: String(data.streamUrl || ''),
+            coverUrl: String(data.coverUrl || ''),
+            sortOrder: Number(data.sortOrder || 0),
+            isActive: Boolean(data.isActive),
+          };
+        })
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function createRadioStation(input: RadioStationInput, customId?: string): Promise<string> {
+  const id = sanitizeId(
+    customId || `radio_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+  );
+  const path = `radios/${id}`;
+  const payload = normalizeRadioPayload(input);
+  try {
+    await setDoc(doc(db, 'radios', id), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateRadioStation(
+  radioId: string,
+  input: RadioStationInput
+): Promise<void> {
+  const path = `radios/${radioId}`;
+  const payload = normalizeRadioPayload(input);
+  try {
+    await updateDoc(doc(db, 'radios', radioId), {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeRadioStation(radioId: string): Promise<void> {
+  const path = `radios/${radioId}`;
+  try {
+    await deleteDoc(doc(db, 'radios', radioId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

@@ -123,6 +123,22 @@
   animation-fill-mode: forwards;
 }
 
+@keyframes radio-eq {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.radio-eq-bar {
+  transform-origin: bottom center;
+  will-change: transform;
+  animation: radio-eq 0.9s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -14,6 +14,9 @@ import {
   Clock,
   Tv,
   X,
+  CalendarClock,
+  Repeat,
+  Plus,
 } from 'lucide-react';
 import {
   BROADCAST_LIMITS,
@@ -21,6 +24,7 @@ import {
   type BroadcastKind,
   type BroadcastMessage,
   type BroadcastPosition,
+  type BroadcastScheduleMode,
 } from '../types/tv';
 import {
   createBroadcast,
@@ -30,14 +34,43 @@ import {
   removeBroadcast,
 } from '../lib/tvService';
 import { ARTWORK_ASSETS, LLANERO_CHANNEL_COVERS } from '../lib/defaultChannels';
-import { BroadcastGraphic } from './LiveBroadcastOverlay';
+import { BroadcastGraphic, getNextScheduledSlotLabel } from './LiveBroadcastOverlay';
 
 interface BroadcastAdminTabProps {
   broadcasts: BroadcastMessage[];
   onBanner: (banner: { type: 'success' | 'warning' | 'error'; text: string } | null) => void;
 }
 
-const DURATION_PRESETS = [15, 25, 45, 60, 120] as const;
+const DURATION_PRESETS = [15, 20, 30, 45, 60] as const;
+const INTERVAL_PRESETS = [
+  { min: 30, label: '30m' },
+  { min: 60, label: '1h' },
+  { min: 120, label: '2h' },
+  { min: 180, label: '3h' },
+  { min: 240, label: '4h' },
+] as const;
+
+const DAILY_TIME_PRESETS = [
+  {
+    label: '3x Día · Prime Llanero (Recomendado)',
+    times: ['08:30', '13:00', '20:00'],
+  },
+  {
+    label: '4x Día · Alto Impacto',
+    times: ['09:00', '13:00', '18:30', '21:00'],
+  },
+  {
+    label: '2x Día · Almuerzo y Noche',
+    times: ['12:30', '20:00'],
+  },
+] as const;
+
+const CORNER_OPTIONS: ReadonlyArray<{ value: BroadcastPosition; label: string }> = [
+  { value: 'top-left', label: 'Esquina Sup. Izq.' },
+  { value: 'top-right', label: 'Esquina Sup. Der.' },
+  { value: 'bottom-left', label: 'Esquina Inf. Izq.' },
+  { value: 'bottom-right', label: 'Esquina Inf. Der.' },
+];
 
 const KIND_META: Record<
   BroadcastKind,
@@ -46,24 +79,30 @@ const KIND_META: Record<
   ticker: {
     label: 'Cintillo de Texto',
     shortLabel: 'Cintillo',
-    description: 'Letras animadas pasando por abajo o arriba',
+    description: 'Franja delgada animada por el borde',
     icon: Type,
   },
   image_card: {
-    label: 'Imagen a un Lado',
+    label: 'Imagen en Esquina',
     shortLabel: 'Imagen',
-    description: 'Foto de producto o negocio en tarjeta lateral',
+    description: 'Mini tarjeta compacta en una esquina',
     icon: ImageIcon,
   },
   video_spot: {
-    label: 'Video Publicitario',
+    label: 'Video en Esquina',
     shortLabel: 'Video',
-    description: 'Spot MP4 / WebM / M3U8 flotando a un lado',
+    description: 'Mini spot MP4 / M3U8 discreto en esquina',
     icon: Film,
   },
 };
 
 const QUICK_LOCAL_IMAGES = LLANERO_CHANNEL_COVERS.slice(0, 6);
+
+function normalizeCornerForForm(pos: BroadcastPosition): BroadcastPosition {
+  if (pos === 'right') return 'bottom-right';
+  if (pos === 'left') return 'bottom-left';
+  return pos;
+}
 
 export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts, onBanner }) => {
   const [editing, setEditing] = useState<BroadcastMessage | null>(null);
@@ -73,23 +112,44 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [contactInfo, setContactInfo] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
-  const [position, setPosition] = useState<BroadcastPosition>('right');
-  const [durationSec, setDurationSec] = useState<number>(25);
+  const [position, setPosition] = useState<BroadcastPosition>('bottom-right');
+  const [durationSec, setDurationSec] = useState<number>(20);
+  const [scheduleMode, setScheduleMode] = useState<BroadcastScheduleMode>('daily_times');
+  const [scheduleTimes, setScheduleTimes] = useState<string[]>(['08:30', '13:00', '20:00']);
+  const [newTimeInput, setNewTimeInput] = useState<string>('17:00');
+  const [repeatEveryMin, setRepeatEveryMin] = useState<number>(120);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const handleKindChange = (nextKind: BroadcastKind) => {
     setKind(nextKind);
     if (nextKind === 'ticker') {
-      if (position === 'left' || position === 'right') {
+      if (position !== 'top' && position !== 'bottom') {
         setPosition('bottom');
       }
-    } else {
-      if (position === 'top' || position === 'bottom') {
-        setPosition('right');
-      }
+    } else if (position === 'top' || position === 'bottom') {
+      setPosition('bottom-right');
     }
+  };
+
+  const handleAddDailyTime = () => {
+    const cleaned = newTimeInput.trim();
+    if (!BROADCAST_LIMITS.TIME_REGEX.test(cleaned)) return;
+    if (scheduleTimes.includes(cleaned)) return;
+    if (scheduleTimes.length >= BROADCAST_LIMITS.MAX_DAILY_TIMES) {
+      onBanner({
+        type: 'warning',
+        text: `Máximo ${BROADCAST_LIMITS.MAX_DAILY_TIMES} horarios diarios por campaña.`,
+      });
+      return;
+    }
+    setScheduleTimes((prev) => [...prev, cleaned].sort());
+  };
+
+  const handleRemoveDailyTime = (timeToRemove: string) => {
+    setScheduleTimes((prev) => prev.filter((t) => t !== timeToRemove));
   };
 
   const resetForm = () => {
@@ -97,8 +157,9 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
     setTitle('');
     setMessage('');
     setContactInfo('');
+    setWhatsappNumber('');
     setMediaUrl('');
-    setDurationSec(25);
+    setDurationSec(20);
   };
 
   const loadForEdit = (item: BroadcastMessage) => {
@@ -109,9 +170,23 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
     setTitle(item.title);
     setMessage(item.message);
     setContactInfo(item.contactInfo);
+    setWhatsappNumber(item.whatsappNumber || '');
     setMediaUrl(item.mediaUrl);
-    setPosition(item.position);
+    setPosition(
+      item.kind === 'ticker'
+        ? item.position === 'top'
+          ? 'top'
+          : 'bottom'
+        : normalizeCornerForForm(item.position)
+    );
     setDurationSec(item.durationSec);
+    setScheduleMode(item.scheduleMode || 'manual');
+    setScheduleTimes(
+      item.scheduleTimes && item.scheduleTimes.length > 0
+        ? item.scheduleTimes
+        : ['08:30', '13:00', '20:00']
+    );
+    setRepeatEveryMin(item.repeatEveryMin >= 15 ? item.repeatEveryMin : 120);
     onBanner(null);
   };
 
@@ -122,7 +197,7 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
     if (!title.trim() || !message.trim()) {
       onBanner({
         type: 'warning',
-        text: 'Escribe un titular y el mensaje antes de transmitir a los suscriptores.',
+        text: 'Escribe un titular y el mensaje antes de guardar o transmitir.',
       });
       return;
     }
@@ -131,6 +206,14 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
       onBanner({
         type: 'warning',
         text: 'Para un video publicitario pega un enlace directo (.mp4, .webm o .m3u8).',
+      });
+      return;
+    }
+
+    if (scheduleMode === 'daily_times' && scheduleTimes.length === 0) {
+      onBanner({
+        type: 'warning',
+        text: 'Agrega al menos una hora diaria (ej. 08:30, 13:00, 20:00) o elige envío inmediato.',
       });
       return;
     }
@@ -144,31 +227,42 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
         title: title.trim(),
         message: message.trim(),
         contactInfo: contactInfo.trim(),
+        whatsappNumber: whatsappNumber.trim(),
         mediaUrl: kind === 'ticker' ? '' : mediaUrl.trim(),
         position,
         durationSec,
+        scheduleMode,
+        scheduleTimes: scheduleMode === 'daily_times' ? scheduleTimes : [],
+        repeatEveryMin: scheduleMode === 'interval' ? repeatEveryMin : 0,
         isActive: true,
         broadcastNonce: editing ? Math.min(1_000_000, editing.broadcastNonce + 1) : 1,
       };
+
+      const scheduleSummary =
+        scheduleMode === 'daily_times'
+          ? `Programada diariamente a las ${scheduleTimes.join(', ')}`
+          : scheduleMode === 'interval'
+            ? `Rotación automática cada ${repeatEveryMin} minutos`
+            : `Transmitida en vivo por ${payload.durationSec}s`;
 
       if (editing) {
         await updateBroadcast(editing.id, payload);
         onBanner({
           type: 'success',
-          text: `"${payload.title}" actualizado y transmitido en vivo a todos los televisores (${payload.durationSec}s).`,
+          text: `"${payload.title}" actualizada. ${scheduleSummary}.`,
         });
       } else {
         await createBroadcast(payload);
         onBanner({
           type: 'success',
-          text: `"${payload.title}" enviado en tiempo real a todos los suscriptores (${payload.durationSec}s).`,
+          text: `"${payload.title}" activada en todos los televisores. ${scheduleSummary}.`,
         });
       }
       resetForm();
     } catch (err) {
       onBanner({
         type: 'error',
-        text: err instanceof Error ? err.message : 'No se pudo enviar el aviso en vivo.',
+        text: err instanceof Error ? err.message : 'No se pudo guardar el aviso o publicidad.',
       });
     } finally {
       setSaving(false);
@@ -182,12 +276,12 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
       await relaunchBroadcast(item);
       onBanner({
         type: 'success',
-        text: `Re-transmitiendo "${item.title}" ahora mismo en todas las pantallas (${item.durationSec}s).`,
+        text: `Transmitiendo "${item.title}" ahora mismo en todas las pantallas (${item.durationSec}s).`,
       });
     } catch (err) {
       onBanner({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Error al re-transmitir el anuncio.',
+        text: err instanceof Error ? err.message : 'Error al transmitir el anuncio.',
       });
     } finally {
       setBusyId(null);
@@ -201,12 +295,12 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
       await stopBroadcast(item.id);
       onBanner({
         type: 'warning',
-        text: `"${item.title}" detenido y retirado de las pantallas conectadas.`,
+        text: `"${item.title}" pausada y retirada de las pantallas conectadas.`,
       });
     } catch (err) {
       onBanner({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Error al detener la transmisión.',
+        text: err instanceof Error ? err.message : 'Error al detener la campaña.',
       });
     } finally {
       setBusyId(null);
@@ -223,7 +317,7 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
       }
       onBanner({
         type: 'success',
-        text: `Campaña "${item.title}" eliminada del historial.`,
+        text: `Campaña "${item.title}" eliminada.`,
       });
     } catch (err) {
       onBanner({
@@ -246,30 +340,49 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
         (category === 'publicidad'
           ? 'Tu negocio aquí en Majaguas TV'
           : category === 'urgente'
-            ? 'Comunicado importante para suscriptores'
-            : 'Información en vivo de Majaguas.net16'),
+            ? 'Comunicado importante'
+            : 'Aviso de Majaguas.net16'),
       message:
         message.trim() ||
         (kind === 'ticker'
-          ? 'Este mensaje pasará suavemente en la pantalla de todos tus clientes conectados.'
-          : 'Muestra ofertas, productos, promociones o avisos del servicio por los segundos que elijas.'),
+          ? 'Mensaje discreto pasando en el borde sin interrumpir el canal en vivo.'
+          : 'Aparece compacto en la esquina sin tapar la programación del televisor.'),
       contactInfo: contactInfo.trim(),
+      whatsappNumber: whatsappNumber.trim(),
       mediaUrl: kind === 'ticker' ? '' : mediaUrl.trim(),
       position,
       durationSec,
+      scheduleMode,
+      scheduleTimes,
+      repeatEveryMin,
       isActive: true,
       broadcastNonce: 1,
       createdBy: 'preview',
       updatedAtMs: Date.now(),
     }),
-    [editing?.id, kind, category, sponsorName, title, message, contactInfo, mediaUrl, position, durationSec]
+    [
+      editing?.id,
+      kind,
+      category,
+      sponsorName,
+      title,
+      message,
+      contactInfo,
+      whatsappNumber,
+      mediaUrl,
+      position,
+      durationSec,
+      scheduleMode,
+      scheduleTimes,
+      repeatEveryMin,
+    ]
   );
 
   const activeCount = broadcasts.filter((b) => b.isActive).length;
 
   return (
     <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-      {/* LEFT: REAL-TIME COMPOSER FORM */}
+      {/* LEFT: REAL-TIME COMPOSER + DAILY SCHEDULER */}
       <form
         onSubmit={handleSubmit}
         className="xl:col-span-7 rounded-2xl bg-[#0D1B16]/90 backdrop-blur-md border border-amber-200/15 p-5 sm:p-6 space-y-5"
@@ -278,17 +391,17 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
           <div>
             <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
               <Megaphone className="w-5 h-5 text-[#85E62E]" />
-              {editing ? 'Editar y Re-transmitir Campaña' : 'Enviar Aviso o Publicidad en Vivo'}
+              {editing ? 'Editar Campaña de TV' : 'Avisos y Publicidad en Esquina'}
             </h2>
             <p className="text-xs text-slate-300 mt-1">
-              Aparece al instante en los Smart TV y teléfonos de tus clientes sin cortar el canal que están viendo.
+              Diseño compacto en esquina para no tapar el video y programación automática diaria sin intervención manual.
             </p>
           </div>
           {editing && (
             <button
               type="button"
               onClick={resetForm}
-              className="tv-focus shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-xs text-slate-200 cursor-pointer"
+              className="tv-focus shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-xs text-slate-200 cursor-pointer whitespace-nowrap"
             >
               <X className="w-3.5 h-3.5" />
               Cancelar
@@ -302,7 +415,7 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
             1. Formato en pantalla
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {(['ticker', 'image_card', 'video_spot'] as BroadcastKind[]).map((k) => {
+            {(['image_card', 'video_spot', 'ticker'] as BroadcastKind[]).map((k) => {
               const info = KIND_META[k];
               const Icon = info.icon;
               const selected = kind === k;
@@ -311,7 +424,7 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
                   key={k}
                   type="button"
                   onClick={() => handleKindChange(k)}
-                  className={`tv-focus text-left rounded-xl p-3.5 border transition-colors cursor-pointer ${
+                  className={`tv-focus text-left rounded-xl p-3 border transition-colors cursor-pointer ${
                     selected
                       ? 'bg-[#6BBF1A]/18 border-[#85E62E] text-white'
                       : 'bg-[#07110E]/75 border-white/10 text-slate-300 hover:border-amber-200/30 hover:text-white'
@@ -339,38 +452,38 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
             <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#07110E]/85 border border-white/10">
               <button
                 type="button"
-                onClick={() => setCategory('aviso')}
-                className={`tv-focus py-2 px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                  category === 'aviso'
-                    ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Megaphone className="w-3.5 h-3.5" />
-                Aviso ISP
-              </button>
-              <button
-                type="button"
                 onClick={() => setCategory('publicidad')}
-                className={`tv-focus py-2 px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                className={`tv-focus py-2 px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
                   category === 'publicidad'
                     ? 'bg-amber-400 text-[#120D03] font-semibold'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
                 Publicidad
               </button>
               <button
                 type="button"
+                onClick={() => setCategory('aviso')}
+                className={`tv-focus py-2 px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                  category === 'aviso'
+                    ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Megaphone className="w-3.5 h-3.5 shrink-0" />
+                Aviso ISP
+              </button>
+              <button
+                type="button"
                 onClick={() => setCategory('urgente')}
-                className={`tv-focus py-2 px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                className={`tv-focus py-2 px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
                   category === 'urgente'
                     ? 'bg-red-500 text-white font-semibold'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                <AlertTriangle className="w-3.5 h-3.5" />
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 Urgente
               </button>
             </div>
@@ -386,20 +499,20 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
               maxLength={BROADCAST_LIMITS.SPONSOR_MAX}
               value={sponsorName}
               onChange={(e) => setSponsorName(e.target.value)}
-              placeholder="Ej. Majaguas.net16 C.A o Bodegón La Esperanza"
+              placeholder="Ej. Bodegón La Esperanza · Majaguas.net16"
               className="tv-focus w-full px-3.5 py-2.5 rounded-xl bg-[#07110E] border border-white/12 text-sm text-white placeholder-slate-500 focus:border-[#85E62E]"
             />
           </div>
         </div>
 
-        {/* 3. TITLE & MESSAGE */}
-        <div className="space-y-4">
+        {/* 3. TITLE, MESSAGE & CONTACT */}
+        <div className="space-y-3.5">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
               <label htmlFor="bcast-title" className="font-semibold text-slate-300">
-                Titular principal *
+                Titular corto *
               </label>
-              <span className="text-slate-500 font-mono">
+              <span className="text-slate-500 font-mono tabular-nums">
                 {title.length}/{BROADCAST_LIMITS.TITLE_MAX}
               </span>
             </div>
@@ -412,8 +525,8 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
               onChange={(e) => setTitle(e.target.value)}
               placeholder={
                 category === 'publicidad'
-                  ? 'Ej. ¡Oferta en queso llanero y víveres hoy!'
-                  : 'Ej. Aviso de mantenimiento en sector La Esperanza'
+                  ? 'Ej. ¡Combo de quesos y víveres hoy!'
+                  : 'Ej. Mantenimiento sector Santa Fe'
               }
               className="tv-focus w-full px-3.5 py-2.5 rounded-xl bg-[#07110E] border border-white/12 text-sm text-white placeholder-slate-500 focus:border-[#85E62E]"
             />
@@ -422,51 +535,67 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
               <label htmlFor="bcast-msg" className="font-semibold text-slate-300">
-                Texto del aviso o promoción *
+                Mensaje breve *
               </label>
-              <span className="text-slate-500 font-mono">
+              <span className="text-slate-500 font-mono tabular-nums">
                 {message.length}/{BROADCAST_LIMITS.MESSAGE_MAX}
               </span>
             </div>
             <textarea
               id="bcast-msg"
               required
-              rows={3}
+              rows={2}
               maxLength={BROADCAST_LIMITS.MESSAGE_MAX}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder={
                 kind === 'ticker'
-                  ? 'Escribe el mensaje completo que pasará en cintillo por la pantalla de tus suscriptores...'
-                  : 'Describe brevemente el producto, precio, horario o información importante...'
+                  ? 'Texto completo que pasará suavemente por la pantalla...'
+                  : 'Descripción corta (ideal 1-2 líneas para lectura cómoda desde el sofá)...'
               }
-              className="tv-focus w-full px-3.5 py-2.5 rounded-xl bg-[#07110E] border border-white/12 text-sm text-white placeholder-slate-500 focus:border-[#85E62E] resize-none"
+              className="tv-focus w-full px-3.5 py-2 rounded-xl bg-[#07110E] border border-white/12 text-sm text-white placeholder-slate-500 focus:border-[#85E62E] resize-none"
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="bcast-contact" className="block text-xs font-semibold text-slate-300">
-              WhatsApp, teléfono o dirección (opcional)
-            </label>
-            <input
-              id="bcast-contact"
-              type="text"
-              maxLength={BROADCAST_LIMITS.CONTACT_MAX}
-              value={contactInfo}
-              onChange={(e) => setContactInfo(e.target.value)}
-              placeholder="Ej. WhatsApp 0414-0000000 · Frente al Central Las Majaguas"
-              className="tv-focus w-full px-3.5 py-2.5 rounded-xl bg-[#07110E] border border-white/12 text-sm text-white placeholder-slate-500 focus:border-[#85E62E]"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="space-y-1.5">
+              <label htmlFor="bcast-whatsapp" className="block text-xs font-semibold text-emerald-300">
+                WhatsApp del anunciante (crea QR escaneable)
+              </label>
+              <input
+                id="bcast-whatsapp"
+                type="text"
+                maxLength={BROADCAST_LIMITS.WHATSAPP_MAX}
+                value={whatsappNumber}
+                onChange={(e) => setWhatsappNumber(e.target.value)}
+                placeholder="Ej. 0414-1234567"
+                className="tv-focus w-full px-3.5 py-2.5 rounded-xl bg-[#07110E] border border-emerald-400/30 text-sm font-mono text-white placeholder-slate-500 focus:border-[#85E62E]"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="bcast-contact" className="block text-xs font-semibold text-slate-300">
+                Dirección o texto de contacto (opcional)
+              </label>
+              <input
+                id="bcast-contact"
+                type="text"
+                maxLength={BROADCAST_LIMITS.CONTACT_MAX}
+                value={contactInfo}
+                onChange={(e) => setContactInfo(e.target.value)}
+                placeholder="Ej. Frente al Central Las Majaguas"
+                className="tv-focus w-full px-3.5 py-2.5 rounded-xl bg-[#07110E] border border-white/12 text-sm text-white placeholder-slate-500 focus:border-[#85E62E]"
+              />
+            </div>
           </div>
         </div>
 
-        {/* 4. MEDIA URL FOR IMAGE CARD OR VIDEO SPOT */}
+        {/* 4. MEDIA URL FOR CORNER IMAGE OR VIDEO */}
         {kind !== 'ticker' && (
-          <div className="space-y-2.5 rounded-xl bg-[#07110E]/75 border border-white/10 p-4">
+          <div className="space-y-2.5 rounded-xl bg-[#07110E]/75 border border-white/10 p-3.5">
             <label htmlFor="bcast-media" className="block text-xs font-semibold text-slate-200">
               {kind === 'video_spot'
-                ? 'Enlace del video publicitario (.mp4, .webm o .m3u8) *'
-                : 'Enlace de la imagen del producto o negocio (.jpg, .png, .webp)'}
+                ? 'Enlace del video comercial (.mp4, .webm o .m3u8) *'
+                : 'Enlace de la foto del producto o negocio (.jpg, .png, .webp)'}
             </label>
             <input
               id="bcast-media"
@@ -477,16 +606,16 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
               onChange={(e) => setMediaUrl(e.target.value)}
               placeholder={
                 kind === 'video_spot'
-                  ? 'https://ejemplo.com/spot-publicidad.mp4'
-                  : 'https://ejemplo.com/foto-producto.jpg'
+                  ? 'https://ejemplo.com/spot-15seg.mp4'
+                  : 'https://ejemplo.com/producto.jpg'
               }
-              className="tv-focus w-full px-3.5 py-2.5 rounded-xl bg-[#0A1712] border border-white/12 text-sm text-white font-mono placeholder-slate-500 focus:border-[#85E62E]"
+              className="tv-focus w-full px-3 py-2 rounded-lg bg-[#0A1712] border border-white/12 text-xs text-white font-mono placeholder-slate-500 focus:border-[#85E62E]"
             />
 
             {kind === 'image_card' && (
-              <div className="space-y-1.5 pt-1">
+              <div className="space-y-1.5 pt-0.5">
                 <p className="text-[11px] text-slate-400">
-                  O elige una foto local de Las Majaguas para avisos del servicio:
+                  Fotos locales rápidas (Las Majaguas):
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {QUICK_LOCAL_IMAGES.map((scene) => (
@@ -509,7 +638,7 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
                       onClick={() => setMediaUrl('')}
                       className="tv-focus px-2.5 py-1 rounded-lg text-[11px] bg-white/5 border border-white/10 text-slate-400 hover:text-white cursor-pointer"
                     >
-                      Sin imagen
+                      Sin foto
                     </button>
                   )}
                 </div>
@@ -518,18 +647,18 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
           </div>
         )}
 
-        {/* 5. POSITION & DURATION */}
+        {/* 5. CORNER POSITION & DURATION */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-2">
             <label className="block text-xs font-semibold text-slate-300">
-              Posición en el televisor
+              {kind === 'ticker' ? 'Ubicación del cintillo' : 'Esquina del televisor'}
             </label>
             {kind === 'ticker' ? (
               <div className="grid grid-cols-2 gap-2">
                 {(
                   [
-                    { value: 'bottom', label: 'Franja Inferior' },
-                    { value: 'top', label: 'Franja Superior' },
+                    { value: 'bottom', label: 'Borde Inferior' },
+                    { value: 'top', label: 'Borde Superior' },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -547,19 +676,14 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
                 ))}
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    { value: 'right', label: 'Lado Derecho' },
-                    { value: 'left', label: 'Lado Izquierdo' },
-                  ] as const
-                ).map((opt) => (
+              <div className="grid grid-cols-2 gap-1.5">
+                {CORNER_OPTIONS.map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
                     onClick={() => setPosition(opt.value)}
-                    className={`tv-focus py-2 px-3 rounded-xl text-xs font-medium border cursor-pointer transition-colors ${
-                      position === opt.value
+                    className={`tv-focus py-2 px-2.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors whitespace-nowrap ${
+                      normalizeCornerForForm(position) === opt.value
                         ? 'bg-[#6BBF1A]/20 border-[#85E62E] text-white font-semibold'
                         : 'bg-[#07110E] border-white/10 text-slate-300 hover:text-white'
                     }`}
@@ -573,7 +697,7 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
 
           <div className="space-y-2">
             <label htmlFor="bcast-duration" className="block text-xs font-semibold text-slate-300">
-              Tiempo en pantalla (segundos)
+              Duración por aparición (segundos)
             </label>
             <div className="flex items-center gap-1.5 flex-wrap">
               {DURATION_PRESETS.map((sec) => (
@@ -581,7 +705,7 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
                   key={sec}
                   type="button"
                   onClick={() => setDurationSec(sec)}
-                  className={`tv-focus px-2.5 py-2 rounded-lg text-xs font-mono border cursor-pointer transition-colors ${
+                  className={`tv-focus px-2.5 py-2 rounded-lg text-xs font-mono tabular-nums border cursor-pointer transition-colors ${
                     durationSec === sec
                       ? 'bg-[#6BBF1A] text-[#071104] border-[#85E62E] font-bold'
                       : 'bg-[#07110E] border-white/10 text-slate-300 hover:text-white'
@@ -605,16 +729,174 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
                   )
                 }
                 aria-label="Segundos personalizados"
-                className="tv-focus w-16 px-2 py-2 rounded-lg bg-[#07110E] border border-white/12 text-xs font-mono text-white text-center"
+                className="tv-focus w-14 px-2 py-2 rounded-lg bg-[#07110E] border border-white/12 text-xs font-mono tabular-nums text-white text-center"
               />
             </div>
+            <p className="text-[11px] text-slate-400">
+              Recomendado: 15s–25s para imagen/video en esquina.
+            </p>
           </div>
+        </div>
+
+        {/* 6. AUTOMATIC SCHEDULING (3X PER DAY / INTERVAL / MANUAL) */}
+        <div className="space-y-3 rounded-xl bg-[#07110E]/80 border border-amber-200/15 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-semibold text-white flex items-center gap-1.5">
+              <CalendarClock className="w-4 h-4 text-amber-300" />
+              3. Programación Automática en Televisores
+            </label>
+            <span className="text-[11px] text-slate-400">
+              Se dispara sola sin que tengas que entrar al panel
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0B1713] border border-white/10">
+            <button
+              type="button"
+              onClick={() => setScheduleMode('daily_times')}
+              className={`tv-focus py-2 px-2.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                scheduleMode === 'daily_times'
+                  ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+              Horas al Día (3x)
+            </button>
+            <button
+              type="button"
+              onClick={() => setScheduleMode('interval')}
+              className={`tv-focus py-2 px-2.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                scheduleMode === 'interval'
+                  ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Repeat className="w-3.5 h-3.5 shrink-0" />
+              Cada X minutos
+            </button>
+            <button
+              type="button"
+              onClick={() => setScheduleMode('manual')}
+              className={`tv-focus py-2 px-2.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                scheduleMode === 'manual'
+                  ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Send className="w-3.5 h-3.5 shrink-0" />
+              Solo 1 vez ahora
+            </button>
+          </div>
+
+          {scheduleMode === 'daily_times' && (
+            <div className="space-y-3 pt-1">
+              <div className="flex flex-wrap gap-1.5">
+                {DAILY_TIME_PRESETS.map((preset) => {
+                  const activePreset =
+                    preset.times.length === scheduleTimes.length &&
+                    preset.times.every((t, idx) => scheduleTimes[idx] === t);
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => setScheduleTimes([...preset.times])}
+                      className={`tv-focus px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                        activePreset
+                          ? 'bg-amber-400/20 border-amber-300 text-amber-200'
+                          : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {scheduleTimes.map((t) => (
+                  <div
+                    key={t}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#10241A] border border-[#85E62E]/40 text-xs font-mono tabular-nums text-white"
+                  >
+                    <Clock className="w-3 h-3 text-[#85E62E]" />
+                    <span>{t}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveDailyTime(t)}
+                      aria-label={`Quitar horario ${t}`}
+                      className="text-slate-400 hover:text-red-300 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+
+                {scheduleTimes.length < BROADCAST_LIMITS.MAX_DAILY_TIMES && (
+                  <div className="inline-flex items-center gap-1.5">
+                    <input
+                      type="time"
+                      value={newTimeInput}
+                      onChange={(e) => setNewTimeInput(e.target.value)}
+                      aria-label="Nueva hora diaria"
+                      className="tv-focus px-2.5 py-1.5 rounded-lg bg-[#0B1713] border border-white/15 text-xs font-mono text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddDailyTime}
+                      className="tv-focus inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/16 text-xs text-white cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Agregar hora
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Consejo comercial: <span className="text-amber-200">3 veces al día (08:30, 13:00 y 20:00)</span> cubre
+                desayuno/noticias, almuerzo y noche familiar sin saturar al cliente. Si dos negocios coinciden a la misma hora, la app los reproduce uno después del otro automáticamente.
+              </p>
+            </div>
+          )}
+
+          {scheduleMode === 'interval' && (
+            <div className="space-y-2 pt-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {INTERVAL_PRESETS.map((opt) => (
+                  <button
+                    key={opt.min}
+                    type="button"
+                    onClick={() => setRepeatEveryMin(opt.min)}
+                    className={`tv-focus px-3 py-1.5 rounded-lg text-xs font-mono tabular-nums border cursor-pointer transition-colors ${
+                      repeatEveryMin === opt.min
+                        ? 'bg-[#6BBF1A] text-[#071104] border-[#85E62E] font-bold'
+                        : 'bg-[#0B1713] border-white/10 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Cada {opt.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Ideal para paquetes patrocinados: sale automáticamente en todos los televisores cada {repeatEveryMin} minutos mientras esté activa.
+              </p>
+            </div>
+          )}
+
+          {scheduleMode === 'manual' && (
+            <p className="text-[11px] text-slate-400">
+              Se envía una sola vez de inmediato a todas las pantallas conectadas (ideal para avisos técnicos rápidos o mantenimientos).
+            </p>
+          )}
         </div>
 
         {/* SUBMIT BUTTON */}
         <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-white/10">
           <p className="text-xs text-slate-400">
-            Al presionar transmitir, aparecerá en segundos en todos los equipos conectados.
+            {scheduleMode === 'manual'
+              ? 'Aparecerá al instante en todos los televisores.'
+              : 'Quedará programada en automático y podrás probarla cuando quieras.'}
           </p>
           <button
             type="submit"
@@ -623,24 +905,27 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
           >
             <Send className="w-4 h-4" />
             {saving
-              ? 'Transmitiendo...'
+              ? 'Guardando...'
               : editing
-                ? 'Guardar y Re-transmitir'
-                : 'Transmitir en Vivo Ahora'}
+                ? 'Guardar Cambios'
+                : scheduleMode === 'manual'
+                  ? 'Transmitir Ahora'
+                  : 'Activar Campaña Programada'}
           </button>
         </div>
       </form>
 
-      {/* RIGHT: LIVE TV PREVIEW + SAVED CAMPAIGNS */}
+      {/* RIGHT: LIVE COMPACT CORNER PREVIEW + CAMPAIGN SCHEDULE LIST */}
       <div className="xl:col-span-5 space-y-6">
-        {/* LIVE SMART TV PREVIEW MONITOR */}
         <div className="rounded-2xl bg-[#0D1B16]/90 backdrop-blur-md border border-amber-200/15 p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="font-display text-sm font-semibold text-white flex items-center gap-2">
               <Tv className="w-4 h-4 text-[#85E62E]" />
-              Vista Previa en Smart TV
+              Vista Real en Pantalla (Tamaño Esquina)
             </h3>
-            <span className="text-xs font-mono text-amber-200">{durationSec}s en pantalla</span>
+            <span className="text-xs font-mono tabular-nums text-amber-200">
+              {durationSec}s
+            </span>
           </div>
 
           <div className="relative aspect-video w-full rounded-xl overflow-hidden border border-white/15 bg-black shadow-inner">
@@ -649,28 +934,30 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover opacity-70"
+              className="w-full h-full object-cover opacity-75"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/45" />
-            <div className="absolute top-2.5 left-3 flex items-center gap-1.5 text-[10px] font-mono text-white/80">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#85E62E]" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-black/40" />
+            <div className="absolute top-2 left-2.5 text-[10px] font-mono tabular-nums text-white/80">
               CH 101 · EN VIVO
             </div>
             <BroadcastGraphic broadcast={previewBroadcast} preview />
           </div>
+          <p className="text-[11px] text-slate-400">
+            Así se ve proporcionalmente en un Smart TV: ocupa menos de una esquina para no molestar al espectador.
+          </p>
         </div>
 
-        {/* SAVED CAMPAIGNS / HISTORY */}
+        {/* SAVED CAMPAIGNS */}
         <div className="rounded-2xl bg-[#0D1B16]/90 backdrop-blur-md border border-amber-200/15 p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="font-display text-sm font-semibold text-white">
-                Avisos y Publicidades Guardadas ({broadcasts.length})
+                Campañas y Horarios ({broadcasts.length})
               </h3>
               <p className="text-xs text-slate-400">
                 {activeCount > 0
-                  ? `${activeCount} activa${activeCount > 1 ? 's' : ''} lista${activeCount > 1 ? 's' : ''} para pantallas conectadas`
-                  : 'Ninguna campaña activa en este momento'}
+                  ? `${activeCount} campaña${activeCount > 1 ? 's' : ''} activa${activeCount > 1 ? 's' : ''} en emisión`
+                  : 'Ninguna campaña activa ahora'}
               </p>
             </div>
           </div>
@@ -678,22 +965,23 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
           {broadcasts.length === 0 ? (
             <div className="rounded-xl bg-[#07110E]/70 border border-white/10 p-6 text-center space-y-1.5">
               <Megaphone className="w-6 h-6 text-slate-500 mx-auto" />
-              <p className="text-sm font-medium text-slate-300">Aún no has enviado avisos</p>
+              <p className="text-sm font-medium text-slate-300">Sin campañas todavía</p>
               <p className="text-xs text-slate-400">
-                Crea tu primer cintillo de texto, tarjeta con foto o video comercial a la izquierda.
+                Crea una publicidad programada 3 veces al día o un aviso inmediato desde el formulario.
               </p>
             </div>
           ) : (
-            <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
+            <div className="space-y-3 max-h-[470px] overflow-y-auto pr-1">
               {broadcasts.map((item) => {
                 const kindInfo = KIND_META[item.kind] || KIND_META.ticker;
                 const KindIcon = kindInfo.icon;
                 const isBusy = busyId === item.id;
+                const nextSlot = getNextScheduledSlotLabel(item);
 
                 return (
                   <div
                     key={item.id}
-                    className={`rounded-xl p-3.5 border transition-colors space-y-2.5 ${
+                    className={`rounded-xl p-3.5 border transition-colors space-y-2 ${
                       item.isActive
                         ? 'bg-[#10241A]/90 border-[#85E62E]/40'
                         : 'bg-[#07110E]/80 border-white/10'
@@ -701,7 +989,7 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-[11px] text-slate-300">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-300">
                           <span
                             className={`inline-flex items-center gap-1 font-semibold ${
                               item.isActive ? 'text-[#85E62E]' : 'text-slate-400'
@@ -711,34 +999,56 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
                             {kindInfo.shortLabel}
                           </span>
                           <span className="text-slate-600">·</span>
-                          <span className="truncate text-amber-200/90">{item.sponsorName}</span>
+                          <span className="truncate text-amber-200/90 max-w-[140px]">
+                            {item.sponsorName}
+                          </span>
                           <span className="text-slate-600">·</span>
-                          <span className="inline-flex items-center gap-0.5 font-mono text-slate-400">
-                            <Clock className="w-3 h-3" />
+                          <span className="font-mono tabular-nums text-slate-400">
                             {item.durationSec}s
                           </span>
                         </div>
                         <p className="text-sm font-semibold text-white truncate mt-0.5">
                           {item.title}
                         </p>
-                        <p className="text-xs text-slate-300 line-clamp-2 mt-0.5">{item.message}</p>
+                        <p className="text-xs text-slate-300 line-clamp-1 mt-0.5">{item.message}</p>
+                        <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400 mt-1 font-mono tabular-nums">
+                          {item.scheduleMode === 'daily_times' && item.scheduleTimes.length > 0 ? (
+                            <>
+                              <span className="text-amber-200/90">
+                                Diario: {item.scheduleTimes.join(', ')}
+                              </span>
+                              {nextSlot && (
+                                <>
+                                  <span className="text-slate-600">·</span>
+                                  <span className="text-[#85E62E]">Próx: {nextSlot}</span>
+                                </>
+                              )}
+                            </>
+                          ) : item.scheduleMode === 'interval' && item.repeatEveryMin > 0 ? (
+                            <span className="text-amber-200/90">
+                              Automático cada {item.repeatEveryMin} min
+                            </span>
+                          ) : (
+                            <span>Envío manual inmediato</span>
+                          )}
+                        </div>
                       </div>
                       {item.isActive && (
-                        <span className="shrink-0 text-[10px] font-semibold text-[#85E62E] uppercase tracking-wider">
-                          Al aire
+                        <span className="shrink-0 text-[10px] font-semibold text-[#85E62E]">
+                          Activa
                         </span>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-white/10">
                       <button
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleRelaunch(item)}
-                        className="tv-focus inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#6BBF1A] hover:bg-[#7AD621] text-[#071104] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        className="tv-focus inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#6BBF1A] hover:bg-[#7AD621] text-[#071104] text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
-                        Transmitir ahora
+                        Probar / Emitir ya
                       </button>
 
                       {item.isActive && (
@@ -746,10 +1056,10 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleStop(item)}
-                          className="tv-focus inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-200 text-xs font-medium cursor-pointer disabled:opacity-50"
+                          className="tv-focus inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-200 text-xs font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
                         >
                           <StopCircle className="w-3.5 h-3.5" />
-                          Detener
+                          Pausar
                         </button>
                       )}
 
@@ -757,7 +1067,7 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
                         type="button"
                         disabled={isBusy}
                         onClick={() => loadForEdit(item)}
-                        className="tv-focus inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-slate-200 text-xs font-medium cursor-pointer disabled:opacity-50"
+                        className="tv-focus inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-slate-200 text-xs font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         Editar

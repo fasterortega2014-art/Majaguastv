@@ -130,7 +130,16 @@ export interface Movie {
 
 export type BroadcastKind = 'ticker' | 'image_card' | 'video_spot';
 export type BroadcastCategory = 'aviso' | 'publicidad' | 'urgente';
-export type BroadcastPosition = 'right' | 'left' | 'bottom' | 'top';
+export type BroadcastPosition =
+  | 'bottom-right'
+  | 'bottom-left'
+  | 'top-right'
+  | 'top-left'
+  | 'right'
+  | 'left'
+  | 'bottom'
+  | 'top';
+export type BroadcastScheduleMode = 'manual' | 'daily_times' | 'interval';
 
 export interface BroadcastMessage {
   id: string;
@@ -140,9 +149,13 @@ export interface BroadcastMessage {
   title: string;
   message: string;
   contactInfo: string;
+  whatsappNumber: string;
   mediaUrl: string;
   position: BroadcastPosition;
   durationSec: number;
+  scheduleMode: BroadcastScheduleMode;
+  scheduleTimes: string[];
+  repeatEveryMin: number;
   isActive: boolean;
   broadcastNonce: number;
   createdBy: string;
@@ -154,9 +167,52 @@ export const BROADCAST_LIMITS = {
   TITLE_MAX: 80,
   MESSAGE_MAX: 280,
   CONTACT_MAX: 80,
+  WHATSAPP_MAX: 24,
   MEDIA_URL_MAX: 512,
   DURATION_MIN: 5,
   DURATION_MAX: 300,
+  MAX_DAILY_TIMES: 6,
+  TIME_REGEX: /^([01]\d|2[0-3]):[0-5]\d$/,
+  REPEAT_MIN: 15,
+  REPEAT_MAX: 720,
+} as const;
+
+export type RadioGenre =
+  | 'Llanera'
+  | 'Portuguesa FM'
+  | 'Noticias'
+  | 'Romantica'
+  | 'Tropical'
+  | 'Variada';
+
+export const RADIO_GENRES: RadioGenre[] = [
+  'Llanera',
+  'Portuguesa FM',
+  'Noticias',
+  'Romantica',
+  'Tropical',
+  'Variada',
+];
+
+export interface RadioStation {
+  id: string;
+  name: string;
+  frequency: string;
+  city: string;
+  genre: RadioGenre;
+  tagline: string;
+  streamUrl: string;
+  coverUrl: string;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export const RADIO_LIMITS = {
+  NAME_MAX: 64,
+  FREQUENCY_MAX: 24,
+  CITY_MAX: 64,
+  TAGLINE_MAX: 120,
+  URL_MAX: 512,
 } as const;
 
 export interface WatchHistoryItem {

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { Megaphone, Phone, Sparkles, AlertTriangle, Film } from 'lucide-react';
-import type { BroadcastMessage } from '../types/tv';
+import type { BroadcastMessage, BroadcastPosition } from '../types/tv';
 import { BRAND_LOGO_PATH } from '../lib/defaultChannels';
+import { WhatsAppQrCode } from './WhatsAppQrCode';
 
 interface BroadcastVisualProps {
   broadcast: BroadcastMessage;
@@ -10,29 +11,111 @@ interface BroadcastVisualProps {
   onVideoEnded?: () => void;
 }
 
+const PLAYED_SLOTS_STORAGE_KEY = 'majaguas_tv_played_ad_slots_v1';
+
 const CATEGORY_META = {
   aviso: {
     label: 'Aviso Majaguas.net16',
     accentBorder: 'border-[#85E62E]/50',
     accentBar: 'bg-[#85E62E]',
     accentText: 'text-[#85E62E]',
-    headerBg: 'from-[#102617]/95 to-[#08150E]/92',
+    headerBg: 'from-[#0D2115]/94 to-[#07120C]/92',
   },
   publicidad: {
     label: 'Publicidad Local',
     accentBorder: 'border-amber-300/55',
     accentBar: 'bg-amber-400',
     accentText: 'text-amber-300',
-    headerBg: 'from-[#22190A]/95 to-[#0B1410]/92',
+    headerBg: 'from-[#1F1708]/94 to-[#09120E]/92',
   },
   urgente: {
     label: 'Comunicado Urgente',
     accentBorder: 'border-red-400/60',
     accentBar: 'bg-red-400',
     accentText: 'text-red-300',
-    headerBg: 'from-[#2A0E12]/95 to-[#110B0D]/92',
+    headerBg: 'from-[#280D11]/94 to-[#100A0C]/92',
   },
 } as const;
+
+function normalizeCorner(position: BroadcastPosition): 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left' {
+  switch (position) {
+    case 'bottom-left':
+    case 'left':
+      return 'bottom-left';
+    case 'top-right':
+      return 'top-right';
+    case 'top-left':
+      return 'top-left';
+    case 'bottom-right':
+    case 'right':
+    default:
+      return 'bottom-right';
+  }
+}
+
+function getLocalDateKey(now: Date): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function readPlayedSlots(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(PLAYED_SLOTS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const cutoff = Date.now() - 26 * 3600_000;
+    const pruned: Record<string, number> = {};
+    for (const [k, ts] of Object.entries(parsed)) {
+      if (typeof ts === 'number' && ts > cutoff) {
+        pruned[k] = ts;
+      }
+    }
+    return pruned;
+  } catch {
+    return {};
+  }
+}
+
+function markSlotPlayed(slotKey: string): void {
+  try {
+    const map = readPlayedSlots();
+    map[slotKey] = Date.now();
+    localStorage.setItem(PLAYED_SLOTS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function hasSlotPlayed(slotKey: string): boolean {
+  const map = readPlayedSlots();
+  return Boolean(map[slotKey]);
+}
+
+/**
+ * Returns the next upcoming HH:mm slot for a daily-scheduled campaign (for Admin UI hints).
+ */
+export function getNextScheduledSlotLabel(broadcast: BroadcastMessage): string | null {
+  if (!broadcast.isActive) return null;
+  if (broadcast.scheduleMode === 'interval' && broadcast.repeatEveryMin > 0) {
+    return `Cada ${broadcast.repeatEveryMin} min`;
+  }
+  if (broadcast.scheduleMode === 'daily_times' && broadcast.scheduleTimes.length > 0) {
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const sorted = [...broadcast.scheduleTimes].sort();
+    for (const t of sorted) {
+      const [hh, mm] = t.split(':').map(Number);
+      if (hh * 60 + mm >= nowMin) {
+        return `Hoy ${t}`;
+      }
+    }
+    return `Mañana ${sorted[0]}`;
+  }
+  return null;
+}
 
 const SidePromoVideo: React.FC<{
   mediaUrl: string;
@@ -51,9 +134,8 @@ const SidePromoVideo: React.FC<{
     const isHls = mediaUrl.toLowerCase().includes('.m3u8');
 
     const startPlayback = () => {
-      // Try with audio first for commercial spots on TV, fall back to muted if autoplay policy blocks
       video.muted = Boolean(preview);
-      video.volume = 0.85;
+      video.volume = 0.82;
       const p = video.play();
       if (p !== undefined) {
         p.catch(() => {
@@ -88,12 +170,10 @@ const SidePromoVideo: React.FC<{
 
   if (!mediaUrl || videoError) {
     return (
-      <div className="w-full aspect-video bg-gradient-to-br from-[#13261B] to-[#08120E] flex flex-col items-center justify-center p-4 text-center gap-2">
-        <Film className="w-7 h-7 text-amber-300/80" />
-        <p className="text-xs text-slate-300">
-          {videoError
-            ? 'No se pudo reproducir el enlace de video'
-            : 'Agrega un enlace MP4 / WebM / M3U8 para el spot'}
+      <div className="w-full aspect-video bg-gradient-to-br from-[#13261B] to-[#08120E] flex flex-col items-center justify-center p-2.5 text-center gap-1">
+        <Film className="w-5 h-5 text-amber-300/80" />
+        <p className="text-[10px] text-slate-300 leading-tight">
+          {videoError ? 'Enlace de video no disponible' : 'Video MP4 / WebM / M3U8'}
         </p>
       </div>
     );
@@ -114,8 +194,9 @@ const SidePromoVideo: React.FC<{
 };
 
 /**
- * Pure presentation renderer for a single live broadcast graphic
- * (used both on subscribers' TV screens and inside AdminPanel Live Preview).
+ * Pure presentation renderer for a single live broadcast graphic.
+ * Corner image cards and promo video spots are intentionally compact so they sit cleanly
+ * in a screen corner without obstructing live TV video.
  */
 export const BroadcastGraphic: React.FC<BroadcastVisualProps> = ({
   broadcast,
@@ -136,15 +217,15 @@ export const BroadcastGraphic: React.FC<BroadcastVisualProps> = ({
         ? Sparkles
         : Megaphone;
 
-  // 1. SCROLLING TEXT TICKER (Cintillo de letras que pasa por la pantalla)
+  // 1. SLIM SCROLLING TEXT TICKER (Cintillo discreto por borde inferior o superior)
   if (broadcast.kind === 'ticker') {
     const positionClass = preview
       ? broadcast.position === 'top'
-        ? 'top-3 inset-x-3'
-        : 'bottom-3 inset-x-3'
+        ? 'top-2 inset-x-2'
+        : 'bottom-2 inset-x-2'
       : broadcast.position === 'top'
-        ? 'top-5 inset-x-4 md:inset-x-8'
-        : 'bottom-5 inset-x-4 md:inset-x-8';
+        ? 'top-3.5 inset-x-3 md:inset-x-6'
+        : 'bottom-3.5 inset-x-3 md:inset-x-6';
 
     const tickerLine = [
       broadcast.title,
@@ -161,32 +242,34 @@ export const BroadcastGraphic: React.FC<BroadcastVisualProps> = ({
         className={`${preview ? 'absolute' : 'fixed'} ${positionClass} z-[60] pointer-events-none`}
       >
         <div
-          className={`relative overflow-hidden rounded-xl bg-gradient-to-r ${meta.headerBg} backdrop-blur-2xl border ${meta.accentBorder} shadow-[0_14px_45px_rgba(0,0,0,0.82)]`}
+          className={`relative overflow-hidden rounded-lg bg-gradient-to-r ${meta.headerBg} backdrop-blur-xl border ${meta.accentBorder} shadow-[0_10px_35px_rgba(0,0,0,0.82)]`}
         >
           <div className="flex items-center">
-            {/* Left Broadcast Station / Sponsor Plate */}
-            <div className="shrink-0 flex items-center gap-2.5 px-4 py-3 bg-black/55 border-r border-white/12">
+            <div className="shrink-0 flex items-center gap-2 px-3 py-2 bg-black/55 border-r border-white/12">
               <img
                 src={BRAND_LOGO_PATH}
                 alt=""
                 aria-hidden="true"
                 referrerPolicy="no-referrer"
-                className="h-6 w-auto object-contain hidden sm:block"
+                className={`${preview ? 'h-4' : 'h-5'} w-auto object-contain hidden sm:block`}
               />
               <div className="min-w-0">
-                <div className={`flex items-center gap-1.5 text-[10px] font-semibold ${meta.accentText}`}>
-                  <CategoryIcon className="w-3 h-3 shrink-0" />
-                  <span className="truncate max-w-[160px]">{meta.label}</span>
+                <div className={`flex items-center gap-1 text-[9px] font-semibold ${meta.accentText}`}>
+                  <CategoryIcon className="w-2.5 h-2.5 shrink-0" />
+                  <span className="truncate max-w-[130px]">{meta.label}</span>
                 </div>
-                <p className="text-xs font-display font-bold text-white truncate max-w-[160px]">
+                <p className="text-[11px] font-display font-bold text-white truncate max-w-[130px]">
                   {broadcast.sponsorName}
                 </p>
               </div>
             </div>
 
-            {/* Smooth Marquee Track */}
-            <div className="flex-1 overflow-hidden py-3 px-4">
-              <div className="tv-marquee-track items-center gap-12 text-sm md:text-base font-medium text-white whitespace-nowrap">
+            <div className="flex-1 overflow-hidden py-2 px-3">
+              <div
+                className={`tv-marquee-track items-center gap-10 font-medium text-white whitespace-nowrap ${
+                  preview ? 'text-[11px]' : 'text-xs md:text-sm'
+                }`}
+              >
                 <span>{tickerLine}</span>
                 <span aria-hidden="true" className={meta.accentText}>
                   ◆
@@ -197,11 +280,21 @@ export const BroadcastGraphic: React.FC<BroadcastVisualProps> = ({
                 </span>
               </div>
             </div>
+
+            {broadcast.whatsappNumber && (
+              <div className="shrink-0 px-2.5 py-1.5 bg-black/55 border-l border-white/12">
+                <WhatsAppQrCode
+                  whatsappNumber={broadcast.whatsappNumber}
+                  sponsorName={broadcast.sponsorName}
+                  title={broadcast.title}
+                  size={preview ? 28 : 42}
+                />
+              </div>
+            )}
           </div>
 
-          {/* Smooth Remaining-Time Countdown Line */}
           {!preview && (
-            <div className="h-[3px] w-full bg-white/10">
+            <div className="h-[2px] w-full bg-white/10">
               <div
                 key={`${broadcast.id}-${broadcast.broadcastNonce}`}
                 className={`h-full w-full ${meta.accentBar} tv-countdown-bar`}
@@ -214,45 +307,58 @@ export const BroadcastGraphic: React.FC<BroadcastVisualProps> = ({
     );
   }
 
-  // 2. SIDE IMAGE PRODUCT / BUSINESS CARD OR 3. SIDE PROMO VIDEO SPOT
-  const sidePositionClass = preview
-    ? broadcast.position === 'left'
-      ? 'left-3 bottom-3 w-[230px]'
-      : 'right-3 bottom-3 w-[230px]'
-    : broadcast.position === 'left'
-      ? 'left-5 md:left-8 bottom-7 w-[330px] sm:w-[390px] max-w-[90vw]'
-      : 'right-5 md:right-8 bottom-7 w-[330px] sm:w-[390px] max-w-[90vw]';
+  // 2. COMPACT CORNER IMAGE CARD OR 3. COMPACT CORNER VIDEO SPOT (Unobtrusive PiP Corner)
+  const corner = normalizeCorner(broadcast.position);
+
+  const cornerClasses: Record<typeof corner, string> = preview
+    ? {
+        'bottom-right': 'right-2.5 bottom-2.5 w-[150px]',
+        'bottom-left': 'left-2.5 bottom-2.5 w-[150px]',
+        'top-right': 'right-2.5 top-2.5 w-[150px]',
+        'top-left': 'left-2.5 top-2.5 w-[150px]',
+      }
+    : {
+        'bottom-right': 'right-4 md:right-6 bottom-5 w-[224px] sm:w-[252px] max-w-[66vw]',
+        'bottom-left': 'left-4 md:left-6 bottom-5 w-[224px] sm:w-[252px] max-w-[66vw]',
+        'top-right': 'right-4 md:right-6 top-5 w-[224px] sm:w-[252px] max-w-[66vw]',
+        'top-left': 'left-4 md:left-6 top-5 w-[224px] sm:w-[252px] max-w-[66vw]',
+      };
 
   return (
     <aside
       role="status"
       aria-live="polite"
-      className={`${preview ? 'absolute' : 'fixed'} ${sidePositionClass} z-[60] pointer-events-none`}
+      className={`${preview ? 'absolute' : 'fixed'} ${cornerClasses[corner]} z-[60] pointer-events-none`}
     >
       <div
-        className={`relative overflow-hidden rounded-2xl bg-gradient-to-b ${meta.headerBg} backdrop-blur-2xl border ${meta.accentBorder} shadow-[0_22px_65px_rgba(0,0,0,0.88)]`}
+        className={`relative overflow-hidden rounded-xl bg-gradient-to-b ${meta.headerBg} backdrop-blur-xl border ${meta.accentBorder} shadow-[0_14px_40px_rgba(0,0,0,0.84)]`}
       >
-        {/* Top Brand / Sponsor Header */}
-        <div className="px-4 py-2.5 flex items-center justify-between gap-2 bg-black/45 border-b border-white/10">
+        {/* Slim Corner Brand Header */}
+        <div
+          className={`flex items-center justify-between gap-1.5 bg-black/50 border-b border-white/10 ${
+            preview ? 'px-2 py-1' : 'px-2.5 py-1.5'
+          }`}
+        >
           <div className="min-w-0">
-            <div className={`flex items-center gap-1.5 text-[11px] font-semibold ${meta.accentText}`}>
-              <CategoryIcon className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{meta.label}</span>
+            <div
+              className={`flex items-center gap-1 font-semibold ${meta.accentText} ${
+                preview ? 'text-[8px]' : 'text-[10px]'
+              }`}
+            >
+              <CategoryIcon className={preview ? 'w-2.5 h-2.5 shrink-0' : 'w-3 h-3 shrink-0'} />
+              <span className="truncate">{broadcast.sponsorName}</span>
             </div>
-            <p className="font-display text-xs font-bold text-white truncate">
-              {broadcast.sponsorName}
-            </p>
           </div>
           <img
             src={BRAND_LOGO_PATH}
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            className="h-6 w-auto object-contain shrink-0 opacity-90"
+            className={`${preview ? 'h-3.5' : 'h-4'} w-auto object-contain shrink-0 opacity-90`}
           />
         </div>
 
-        {/* Media Slot: Either Promotional Product Image or Live Commercial Video */}
+        {/* Compact 16:9 Media Frame */}
         {broadcast.kind === 'video_spot' ? (
           <div className="relative bg-black">
             <SidePromoVideo
@@ -272,38 +378,63 @@ export const BroadcastGraphic: React.FC<BroadcastVisualProps> = ({
                 onError={() => setImgError(true)}
                 className="w-full h-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
             </div>
           )
         )}
 
-        {/* Headline, Copy & Optional Contact Info */}
-        <div className="p-4 space-y-1.5">
-          <h3
-            className={`font-display font-bold text-white leading-snug ${
-              preview ? 'text-xs' : 'text-base md:text-lg'
-            }`}
-          >
-            {broadcast.title}
-          </h3>
-          <p
-            className={`text-slate-200/90 leading-relaxed ${
-              preview ? 'text-[11px] line-clamp-2' : 'text-xs md:text-sm'
-            }`}
-          >
-            {broadcast.message}
-          </p>
-          {broadcast.contactInfo && (
-            <div className="pt-1.5 mt-1 border-t border-white/10 flex items-center gap-1.5 text-xs font-medium text-amber-200">
-              <Phone className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-              <span className="truncate">{broadcast.contactInfo}</span>
-            </div>
+        {/* Compact Copy Footer + Optional Scannable WhatsApp QR */}
+        <div
+          className={`flex items-center gap-2 ${
+            preview ? 'px-2 py-1.5' : 'px-2.5 py-2'
+          }`}
+        >
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <h3
+              className={`font-display font-bold text-white leading-tight line-clamp-1 ${
+                preview ? 'text-[10px]' : 'text-xs sm:text-[13px]'
+              }`}
+            >
+              {broadcast.title}
+            </h3>
+            <p
+              className={`text-slate-200/90 leading-snug line-clamp-2 ${
+                preview ? 'text-[9px]' : 'text-[11px]'
+              }`}
+            >
+              {broadcast.message}
+            </p>
+            {(broadcast.contactInfo || broadcast.whatsappNumber) && (
+              <div
+                className={`pt-1 mt-0.5 border-t border-white/10 flex items-center gap-1 font-mono font-medium text-amber-200 ${
+                  preview ? 'text-[8px]' : 'text-[10px]'
+                }`}
+              >
+                <Phone
+                  className={
+                    preview ? 'w-2.5 h-2.5 shrink-0 text-amber-300' : 'w-3 h-3 shrink-0 text-amber-300'
+                  }
+                />
+                <span className="truncate">
+                  {broadcast.contactInfo || broadcast.whatsappNumber}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {broadcast.whatsappNumber && (
+            <WhatsAppQrCode
+              whatsappNumber={broadcast.whatsappNumber}
+              sponsorName={broadcast.sponsorName}
+              title={broadcast.title}
+              size={preview ? 36 : 56}
+            />
           )}
         </div>
 
-        {/* Smooth Remaining-Time Countdown Line */}
+        {/* Thin Smooth Remaining-Time Line */}
         {!preview && (
-          <div className="h-[3px] w-full bg-white/10">
+          <div className="h-[2px] w-full bg-white/10">
             <div
               key={`${broadcast.id}-${broadcast.broadcastNonce}`}
               className={`h-full w-full ${meta.accentBar} tv-countdown-bar`}
@@ -316,78 +447,178 @@ export const BroadcastGraphic: React.FC<BroadcastVisualProps> = ({
   );
 };
 
+interface QueuedBroadcast {
+  broadcast: BroadcastMessage;
+  triggerKey: string;
+}
+
 interface LiveBroadcastOverlayProps {
   broadcasts: BroadcastMessage[];
 }
 
 /**
- * Watches real-time Firestore active broadcasts and displays the newest unseen broadcast
- * on subscribers' screens for its configured durationSec (seconds), automatically dismissing
- * afterward without interrupting TV playback or stealing D-pad focus.
+ * Real-time broadcast & scheduled advertising engine.
+ * - `manual`: plays immediately whenever admin pushes/relaunches (keyed by id + broadcastNonce).
+ * - `daily_times`: automatically triggers at each configured HH:mm slot (e.g. 3x/day) on every TV,
+ *   plus plays immediately whenever admin clicks "Transmitir ahora".
+ * - `interval`: automatically triggers every N minutes on a synchronized clock window.
+ * - Queues simultaneous ads sequentially so paying local sponsors never overwrite each other.
  */
 export const LiveBroadcastOverlay: React.FC<LiveBroadcastOverlayProps> = ({ broadcasts }) => {
-  const [visibleBroadcast, setVisibleBroadcast] = useState<BroadcastMessage | null>(null);
+  const [currentItem, setCurrentItem] = useState<QueuedBroadcast | null>(null);
+  const queueRef = useRef<QueuedBroadcast[]>([]);
   const seenKeysRef = useRef<Set<string>>(new Set());
+  const baselineNoncesRef = useRef<Map<string, number>>(new Map());
+  const initializedRef = useRef<boolean>(false);
   const timerRef = useRef<number | null>(null);
+  const broadcastsRef = useRef<BroadcastMessage[]>(broadcasts);
 
-  useEffect(() => {
-    const activeList = broadcasts.filter((b) => b.isActive);
+  broadcastsRef.current = broadcasts;
 
-    // If the currently displayed broadcast was stopped/deactivated by admin, hide immediately!
-    if (visibleBroadcast) {
-      const stillActive = activeList.find((b) => b.id === visibleBroadcast.id);
-      if (!stillActive) {
-        if (timerRef.current) {
-          window.clearTimeout(timerRef.current);
-          timerRef.current = null;
-        }
-        setVisibleBroadcast(null);
-      }
+  const startNextFromQueue = () => {
+    if (timerRef.current) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
     }
 
-    if (activeList.length === 0) return;
+    const next = queueRef.current.shift() || null;
+    setCurrentItem(next);
 
-    // Pick the most recently updated active broadcast that hasn't been shown yet for this nonce
-    const latest = activeList[0];
-    const key = `${latest.id}:${latest.broadcastNonce}`;
+    if (!next) return;
 
-    if (seenKeysRef.current.has(key)) {
+    const durationMs = Math.max(5, Math.min(300, next.broadcast.durationSec || 20)) * 1000;
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setCurrentItem(null);
+      if (queueRef.current.length > 0) {
+        timerRef.current = window.setTimeout(() => {
+          startNextFromQueue();
+        }, 1400);
+      }
+    }, durationMs);
+  };
+
+  const enqueueBroadcast = (broadcast: BroadcastMessage, triggerKey: string, persistSlot = false) => {
+    if (seenKeysRef.current.has(triggerKey)) return;
+    if (persistSlot && hasSlotPlayed(triggerKey)) {
+      seenKeysRef.current.add(triggerKey);
       return;
     }
 
-    // Mark as shown for this nonce and display for durationSec seconds
-    seenKeysRef.current.add(key);
-    setVisibleBroadcast(latest);
-
-    if (timerRef.current) {
-      window.clearTimeout(timerRef.current);
+    seenKeysRef.current.add(triggerKey);
+    if (persistSlot) {
+      markSlotPlayed(triggerKey);
     }
 
-    const durationMs = Math.max(5, Math.min(300, latest.durationSec || 20)) * 1000;
-    timerRef.current = window.setTimeout(() => {
-      setVisibleBroadcast((current) =>
-        current && `${current.id}:${current.broadcastNonce}` === key ? null : current
-      );
-      timerRef.current = null;
-    }, durationMs);
-  }, [broadcasts, visibleBroadcast]);
+    queueRef.current.push({ broadcast, triggerKey });
 
+    // Start playing immediately if nothing is on screen right now
+    setCurrentItem((active) => {
+      if (active) return active;
+      const first = queueRef.current.shift() || null;
+      if (first) {
+        if (timerRef.current) window.clearTimeout(timerRef.current);
+        const durationMs = Math.max(5, Math.min(300, first.broadcast.durationSec || 20)) * 1000;
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
+          setCurrentItem(null);
+          if (queueRef.current.length > 0) {
+            timerRef.current = window.setTimeout(() => {
+              startNextFromQueue();
+            }, 1400);
+          }
+        }, durationMs);
+      }
+      return first;
+    });
+  };
+
+  const evaluateSchedules = () => {
+    const activeList = broadcastsRef.current.filter((b) => b.isActive);
+    const now = new Date();
+    const dateKey = getLocalDateKey(now);
+    const currentMinOfDay = now.getHours() * 60 + now.getMinutes();
+
+    for (const item of activeList) {
+      // 1. Check immediate push / manual relaunch
+      const prevNonce = baselineNoncesRef.current.get(item.id);
+      const nonceKey = `push:${item.id}:${item.broadcastNonce}`;
+
+      if (item.scheduleMode === 'manual') {
+        enqueueBroadcast(item, nonceKey, false);
+      } else {
+        // For scheduled ads, if admin explicitly clicked "Transmitir ahora" (nonce increased after load),
+        // or if freshly created within last 90 seconds, play once right away as confirmation/launch.
+        const nonceIncreased = prevNonce !== undefined && item.broadcastNonce > prevNonce;
+        const freshlyCreated = Date.now() - item.updatedAtMs < 90_000;
+        if (nonceIncreased || (!initializedRef.current && freshlyCreated)) {
+          enqueueBroadcast(item, nonceKey, true);
+        }
+      }
+
+      baselineNoncesRef.current.set(item.id, item.broadcastNonce);
+
+      // 2. Check automatic daily_times slots (e.g. 08:30, 13:00, 20:00)
+      if (item.scheduleMode === 'daily_times' && item.scheduleTimes.length > 0) {
+        for (const timeStr of item.scheduleTimes) {
+          const [hh, mm] = timeStr.split(':').map(Number);
+          if (!Number.isFinite(hh) || !Number.isFinite(mm)) continue;
+          const slotMin = hh * 60 + mm;
+          const delta = currentMinOfDay - slotMin;
+          // 2-minute trigger window so TVs opening at 20:01 still catch the 20:00 commercial once
+          if (delta >= 0 && delta <= 2) {
+            const slotKey = `daily:${item.id}:${dateKey}:${timeStr}`;
+            enqueueBroadcast(item, slotKey, true);
+          }
+        }
+      }
+
+      // 3. Check automatic interval rotation (every N minutes)
+      if (item.scheduleMode === 'interval' && item.repeatEveryMin >= 15) {
+        const periodMs = item.repeatEveryMin * 60_000;
+        const windowIndex = Math.floor(now.getTime() / periodMs);
+        const elapsedInWindowMs = now.getTime() - windowIndex * periodMs;
+        // Fire within first 2 minutes of each interval window
+        if (elapsedInWindowMs <= 120_000) {
+          const slotKey = `interval:${item.id}:${windowIndex}`;
+          enqueueBroadcast(item, slotKey, true);
+        }
+      }
+    }
+
+    initializedRef.current = true;
+  };
+
+  // Re-evaluate whenever Firestore broadcasts change, and stop immediately if admin stops current ad
   useEffect(() => {
+    const activeIds = new Set(broadcasts.filter((b) => b.isActive).map((b) => b.id));
+
+    // Remove stopped ads from queue
+    queueRef.current = queueRef.current.filter((q) => activeIds.has(q.broadcast.id));
+
+    // Hide currently displayed ad immediately if admin deactivated/deleted it
+    if (currentItem && !activeIds.has(currentItem.broadcast.id)) {
+      startNextFromQueue();
+    }
+
+    evaluateSchedules();
+  }, [broadcasts]);
+
+  // Lightweight local clock tick (every 15 seconds) — zero Firestore reads!
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      evaluateSchedules();
+    }, 15_000);
+
     return () => {
+      window.clearInterval(intervalId);
       if (timerRef.current) {
         window.clearTimeout(timerRef.current);
       }
     };
   }, []);
 
-  if (!visibleBroadcast) return null;
+  if (!currentItem) return null;
 
-  return (
-    <BroadcastGraphic
-      broadcast={visibleBroadcast}
-      onVideoEnded={() => {
-        // If a promotional video finishes slightly before durationSec, keep it cleanly or dismiss smoothly
-      }}
-    />
-  );
+  return <BroadcastGraphic broadcast={currentItem.broadcast} />;
 };
