@@ -101,7 +101,15 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   onChannelWatched,
   onLogout,
 }) => {
-  const [section, setSection] = useState<NavSection>('live');
+  const [section, setSection] = useState<NavSection>(() => {
+    if (session.isAdmin && typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (window.location.hash === '#admin' || params.get('admin') === '1') {
+        return 'admin';
+      }
+    }
+    return 'live';
+  });
   const [selectedCategory, setSelectedCategory] = useState<'Todos' | ChannelCategory>('Todos');
   const [selectedGenre, setSelectedGenre] = useState<'Todas' | MovieGenre>('Todas');
   const [activeMovieId, setActiveMovieId] = useState<string | null>(null);

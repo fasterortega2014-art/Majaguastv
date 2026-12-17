@@ -9,6 +9,7 @@ import {
   ExternalLink,
   UserPlus,
   LogIn,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   loginWithUsernamePassword,
@@ -38,6 +39,11 @@ const TV_KEY_ROWS = [
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
   const [mode, setMode] = useState<AuthMode>('login');
+  const [adminPortalMode, setAdminPortalMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return window.location.hash === '#admin' || params.get('admin') === '1';
+  });
   const [username, setUsername] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -50,6 +56,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsEmailProviderSetup, setNeedsEmailProviderSetup] = useState(false);
+  const [needsDomainSetup, setNeedsDomainSetup] = useState(false);
   const [logoError, setLogoError] = useState(false);
 
   const screenRef = useRef<HTMLDivElement | null>(null);
@@ -74,6 +81,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
   const triggerAdminGoogleSignIn = useCallback(async () => {
     setErrorMsg(null);
     setNeedsEmailProviderSetup(false);
+    setNeedsDomainSetup(false);
     setSubmitting(true);
     try {
       await loginWithGoogle();
@@ -82,9 +90,25 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
         typeof err === 'object' && err !== null && 'code' in err
           ? String((err as { code: unknown }).code)
           : '';
-      if (code !== 'auth/popup-closed-by-user') {
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        // User closed the popup intentionally
+      } else if (code === 'auth/unauthorized-domain') {
+        setNeedsDomainSetup(true);
         setErrorMsg(
-          'No se pudo completar el acceso de administrador. Permite las ventanas emergentes e intenta de nuevo.'
+          `El dominio "${window.location.hostname}" aún no está autorizado en Firebase Authentication. Agrégalo en Dominios autorizados de Firebase Console.`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setErrorMsg(
+          'Tu navegador bloqueó la ventana de Google. Toca de nuevo el botón "Entrar con Google" o permite ventanas emergentes para este sitio.'
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setNeedsEmailProviderSetup(true);
+        setErrorMsg(
+          'El proveedor Google Sign-In no está habilitado en Firebase Authentication.'
+        );
+      } else {
+        setErrorMsg(
+          `No se pudo completar el acceso con Google${code ? ` (${code})` : ''}. Verifica que las ventanas emergentes estén permitidas e intenta nuevamente.`
         );
       }
     } finally {
@@ -99,6 +123,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
     } catch {
       // Ignore
     }
+    if (adminPortalMode) return;
     const raf = window.requestAnimationFrame(() => focusPrimaryInput('login'));
     const timer = window.setTimeout(() => {
       if (
@@ -112,24 +137,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
       window.cancelAnimationFrame(raf);
       window.clearTimeout(timer);
     };
-  }, [focusPrimaryInput]);
+  }, [focusPrimaryInput, adminPortalMode]);
 
-  // Discreet admin shortcut: Ctrl+Shift+A or opening /#admin or /?admin=1
+  // Keyboard shortcut Ctrl+Shift+A opens Admin Portal view (never auto-pops without user click)
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (window.location.hash === '#admin' || params.get('admin') === '1') {
-      void triggerAdminGoogleSignIn();
-    }
-
     const onAdminShortcut = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
         e.preventDefault();
-        void triggerAdminGoogleSignIn();
+        setAdminPortalMode(true);
       }
     };
     window.addEventListener('keydown', onAdminShortcut);
     return () => window.removeEventListener('keydown', onAdminShortcut);
-  }, [triggerAdminGoogleSignIn]);
+  }, []);
 
   // Enter-key smart progression between inputs on Smart TV (arrows handled by global D-pad engine)
   useEffect(() => {
@@ -339,6 +359,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
   };
 
   const consoleAuthUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/providers`;
+  const consoleDomainsUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`;
 
   const renderVirtualKeyboard = () => (
     <div className="rounded-xl bg-[#07110E]/92 backdrop-blur-md border border-amber-200/20 p-3 space-y-2 shadow-xl">
@@ -523,6 +544,88 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
           {/* Right Column: Smart TV Client Login & Registration Card */}
           <div className="md:col-span-6 flex items-center justify-center md:justify-end">
             <div className="w-full max-w-[520px] bg-[#0B1713]/86 backdrop-blur-xl border border-amber-200/20 rounded-2xl p-5 md:p-6 lg:p-7 space-y-3.5 lg:space-y-4 shadow-[0_24px_70px_rgba(0,0,0,0.65)]">
+              {adminPortalMode ? (
+                <div className="space-y-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#85E62E]">
+                        <ShieldCheck className="w-4 h-4" />
+                        Portal Administrador ISP
+                      </div>
+                      <h2 className="font-display text-xl lg:text-2xl font-semibold text-white leading-tight">
+                        Control Total Majaguas.net16 TV
+                      </h2>
+                      <p className="text-xs lg:text-sm text-slate-300">
+                        Inicia sesión con tu cuenta de Google autorizada (
+                        <span className="font-mono text-amber-200">{BOOTSTRAPPED_ADMIN_EMAIL}</span>) para abrir el
+                        Panel ISP directamente.
+                      </p>
+                    </div>
+                  </div>
+
+                  {(errorMsg || authNotice) && (
+                    <div
+                      role="alert"
+                      className="rounded-xl bg-red-950/65 border border-red-400/35 px-3.5 py-2.5 text-xs lg:text-sm text-red-100 space-y-1.5"
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                        <p className="leading-snug">{errorMsg || authNotice}</p>
+                      </div>
+                      {needsDomainSetup && (
+                        <a
+                          href={consoleDomainsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="tv-focus inline-flex items-center gap-1.5 text-xs font-medium text-[#85E62E] hover:underline pl-6 rounded"
+                        >
+                          Autorizar dominio en Firebase Console
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      {needsEmailProviderSetup && (
+                        <a
+                          href={consoleAuthUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="tv-focus inline-flex items-center gap-1.5 text-xs font-medium text-[#85E62E] hover:underline pl-6 rounded"
+                        >
+                          Revisar proveedores en Firebase Console
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    autoFocus
+                    data-tv-autofocus="true"
+                    data-tv-focusable="true"
+                    disabled={submitting}
+                    onClick={() => void triggerAdminGoogleSignIn()}
+                    className="tv-focus w-full h-12 rounded-xl bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:from-[#79D120] hover:to-[#95F238] disabled:opacity-60 text-[#061104] font-semibold text-sm lg:text-base inline-flex items-center justify-center gap-2.5 shadow-lg shadow-[#6BBF1A]/25 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-5 h-5" />
+                    {submitting ? 'Conectando con Google...' : 'Entrar con Google (Administrador)'}
+                  </button>
+
+                  <div className="pt-2 border-t border-amber-200/12 flex items-center justify-between text-xs text-slate-300">
+                    <span>¿Entras como cliente Smart TV?</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminPortalMode(false);
+                        setErrorMsg(null);
+                      }}
+                      className="tv-focus text-amber-300 hover:text-amber-200 font-medium underline cursor-pointer"
+                    >
+                      Volver al acceso de clientes
+                    </button>
+                  </div>
+                </div>
+              ) : (
+              <>
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="font-display text-xl lg:text-2xl font-semibold text-white leading-tight">
@@ -589,6 +692,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
                     <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
                     <p className="leading-snug">{errorMsg || authNotice}</p>
                   </div>
+                  {needsDomainSetup && (
+                    <a
+                      href={consoleDomainsUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-tv-focusable="true"
+                      className="tv-focus inline-flex items-center gap-1.5 text-xs font-medium text-[#85E62E] hover:underline pl-6 rounded"
+                    >
+                      Autorizar dominio en Firebase Console
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
                   {needsEmailProviderSetup && (
                     <a
                       href={consoleAuthUrl}
@@ -798,19 +913,37 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
 
               {/* Mobile vertical-screen fallback for On-Screen Keyboard */}
               {showTvKeyboard && <div className="md:hidden">{renderVirtualKeyboard()}</div>}
+
+              <div className="pt-2 border-t border-amber-200/12 flex items-center justify-between gap-2 text-xs text-slate-400">
+                <span>¿Eres administrador ISP?</span>
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    setAdminPortalMode(true);
+                    setErrorMsg(null);
+                  }}
+                  className="tv-focus inline-flex items-center gap-1.5 text-amber-300 hover:text-amber-200 font-medium cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Acceso Administrador
+                </button>
+              </div>
+              </>
+              )}
             </div>
           </div>
         </div>
       </main>
 
-      {/* Clean compact footer (clicking company name opens discreet owner portal) */}
+      {/* Clean compact footer (clicking company name opens owner portal) */}
       <footer className="relative z-10 shrink-0 w-full max-w-[1400px] mx-auto px-5 md:px-10 lg:px-14 py-2.5 lg:py-3 border-t border-amber-200/12 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-[11px] lg:text-xs text-slate-300/80">
         <span>
           © {new Date().getFullYear()}{' '}
           <button
             type="button"
             data-tv-focusable="true"
-            onClick={() => void triggerAdminGoogleSignIn()}
+            onClick={() => setAdminPortalMode(true)}
             className="tv-focus rounded px-0.5 hover:text-amber-200 cursor-pointer"
           >
             Majaguas.net16 C.A

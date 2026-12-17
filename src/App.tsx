@@ -388,9 +388,9 @@ function SmartTVRoot() {
 
           <div className="rounded-xl bg-[#07110E]/80 border border-amber-200/15 p-4 grid grid-cols-2 gap-4 text-left">
             <div>
-              <p className="text-xs text-slate-400">Usuario de acceso</p>
-              <p className="font-mono text-sm font-semibold text-[#85E62E] mt-0.5 truncate">
-                {session.username}
+              <p className="text-xs text-slate-400">Cuenta iniciada</p>
+              <p className="font-mono text-xs sm:text-sm font-semibold text-[#85E62E] mt-0.5 truncate">
+                {session.email || session.username}
               </p>
             </div>
             <div>
