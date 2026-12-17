@@ -16,6 +16,7 @@ import {
   CHANNEL_CATEGORIES,
   MOVIE_GENRES,
   PLAN_RANK,
+  type BroadcastMessage,
   type Channel,
   type ChannelCategory,
   type Movie,
@@ -29,6 +30,7 @@ import { VodPlayer } from './VodPlayer';
 import { ChannelCard } from './ChannelCard';
 import { ChannelCoverArtwork } from './ChannelCoverArtwork';
 import { AdminPanel } from './AdminPanel';
+import { LiveBroadcastOverlay } from './LiveBroadcastOverlay';
 import { PWAInstallButton } from './PWAInstallButton';
 import { focusFirstInteractiveElement } from '../hooks/useGlobalSpatialNavigation';
 
@@ -40,6 +42,7 @@ interface SmartTVAppProps {
   usingFirestoreChannels: boolean;
   movies: Movie[];
   usingFirestoreMovies: boolean;
+  broadcasts: BroadcastMessage[];
   favoriteIds: string[];
   watchHistory: WatchHistoryItem[];
   onToggleFavorite: (channel: Channel) => void;
@@ -56,6 +59,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   usingFirestoreChannels,
   movies,
   usingFirestoreMovies,
+  broadcasts,
   favoriteIds,
   watchHistory,
   onToggleFavorite,
@@ -1236,10 +1240,14 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               usingFirestoreChannels={usingFirestoreChannels}
               movies={movies}
               usingFirestoreMovies={usingFirestoreMovies}
+              broadcasts={broadcasts}
             />
           )}
         </main>
       )}
+
+      {/* REAL-TIME ON-SCREEN ISP BROADCASTS & LOCAL BUSINESS ADS */}
+      {section !== 'admin' && <LiveBroadcastOverlay broadcasts={broadcasts} />}
     </div>
   );
 };

@@ -8,6 +8,7 @@ import {
   readLocalFavorites,
   readLocalHistory,
   recordWatchHistory,
+  subscribeBroadcasts,
   subscribeChannels,
   subscribeMovies,
   subscribeSubscriberForUid,
@@ -16,7 +17,14 @@ import {
   writeLocalHistory,
 } from './lib/tvService';
 import { ARTWORK_ASSETS, DEFAULT_CHANNELS, DEFAULT_MOVIES, BRAND_LOGO_PATH } from './lib/defaultChannels';
-import type { Channel, Movie, Subscriber, ViewerSession, WatchHistoryItem } from './types/tv';
+import type {
+  BroadcastMessage,
+  Channel,
+  Movie,
+  Subscriber,
+  ViewerSession,
+  WatchHistoryItem,
+} from './types/tv';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
 import { SmartTVApp } from './components/SmartTVApp';
@@ -33,6 +41,7 @@ function SmartTVRoot() {
   const [usingFirestoreChannels, setUsingFirestoreChannels] = useState(false);
   const [movies, setMovies] = useState<Movie[]>(DEFAULT_MOVIES);
   const [usingFirestoreMovies, setUsingFirestoreMovies] = useState(false);
+  const [broadcasts, setBroadcasts] = useState<BroadcastMessage[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readLocalFavorites());
   const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>(() => readLocalHistory());
 
@@ -176,6 +185,26 @@ function SmartTVRoot() {
       () => {
         setMovies(DEFAULT_MOVIES);
         setUsingFirestoreMovies(false);
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, firebaseUser?.uid, session?.isAdmin, isApprovedViewer]);
+
+  // Subscribe to real-time ISP broadcasts & local business ads for approved viewers
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !session || !isApprovedViewer) {
+      setBroadcasts([]);
+      return;
+    }
+
+    const unsubscribe = subscribeBroadcasts(
+      session.isAdmin,
+      (remoteBroadcasts) => {
+        setBroadcasts(remoteBroadcasts);
+      },
+      () => {
+        setBroadcasts([]);
       }
     );
 
@@ -380,6 +409,7 @@ function SmartTVRoot() {
       usingFirestoreChannels={usingFirestoreChannels}
       movies={movies}
       usingFirestoreMovies={usingFirestoreMovies}
+      broadcasts={broadcasts}
       favoriteIds={favoriteIds}
       watchHistory={watchHistory}
       onToggleFavorite={handleToggleFavorite}

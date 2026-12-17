@@ -90,6 +90,39 @@
   background: rgba(133, 230, 46, 0.6);
 }
 
+@keyframes tv-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.tv-marquee-track {
+  display: inline-flex;
+  width: max-content;
+  will-change: transform;
+  animation: tv-marquee 22s linear infinite;
+}
+
+@keyframes tv-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.tv-countdown-bar {
+  transform-origin: left center;
+  will-change: transform;
+  animation-name: tv-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

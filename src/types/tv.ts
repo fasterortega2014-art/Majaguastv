@@ -128,6 +128,37 @@ export interface Movie {
   isActive: boolean;
 }
 
+export type BroadcastKind = 'ticker' | 'image_card' | 'video_spot';
+export type BroadcastCategory = 'aviso' | 'publicidad' | 'urgente';
+export type BroadcastPosition = 'right' | 'left' | 'bottom' | 'top';
+
+export interface BroadcastMessage {
+  id: string;
+  kind: BroadcastKind;
+  category: BroadcastCategory;
+  sponsorName: string;
+  title: string;
+  message: string;
+  contactInfo: string;
+  mediaUrl: string;
+  position: BroadcastPosition;
+  durationSec: number;
+  isActive: boolean;
+  broadcastNonce: number;
+  createdBy: string;
+  updatedAtMs: number;
+}
+
+export const BROADCAST_LIMITS = {
+  SPONSOR_MAX: 60,
+  TITLE_MAX: 80,
+  MESSAGE_MAX: 280,
+  CONTACT_MAX: 80,
+  MEDIA_URL_MAX: 512,
+  DURATION_MIN: 5,
+  DURATION_MAX: 300,
+} as const;
+
 export interface WatchHistoryItem {
   channelId: string;
   channelName: string;

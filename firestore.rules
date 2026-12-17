@@ -165,6 +165,34 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidBroadcast(data) {
+      return data.keys().hasAll([
+          'kind', 'category', 'sponsorName', 'title', 'message',
+          'contactInfo', 'mediaUrl', 'position', 'durationSec',
+          'isActive', 'broadcastNonce', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'kind', 'category', 'sponsorName', 'title', 'message',
+          'contactInfo', 'mediaUrl', 'position', 'durationSec',
+          'isActive', 'broadcastNonce', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.kind in ['ticker', 'image_card', 'video_spot']
+        && data.category in ['aviso', 'publicidad', 'urgente']
+        && data.sponsorName is string && data.sponsorName.size() >= 1 && data.sponsorName.size() <= 60
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 280
+        && data.contactInfo is string && data.contactInfo.size() <= 80
+        && data.mediaUrl is string && data.mediaUrl.size() <= 512
+        && (data.mediaUrl == '' || data.mediaUrl.matches('^(/|https?://).+'))
+        && data.position in ['right', 'left', 'bottom', 'top']
+        && data.durationSec is number && data.durationSec >= 5 && data.durationSec <= 300
+        && data.isActive is bool
+        && data.broadcastNonce is number && data.broadcastNonce >= 1 && data.broadcastNonce <= 1000000
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Collection: /admins/{adminId}
     // ---------------------------------------------------------
@@ -247,6 +275,41 @@ service cloud.firestore {
         && isAdmin();
 
       allow delete: if isVerifiedUser() && isValidId(movieId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /broadcasts/{broadcastId} (Live Announcements & Ads)
+    // ---------------------------------------------------------
+    match /broadcasts/{broadcastId} {
+      allow get: if isSignedIn()
+        && isValidId(broadcastId)
+        && (existing().isActive == true || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().isActive == true || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(broadcastId)
+        && isValidBroadcast(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(broadcastId)
+        && isValidBroadcast(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'kind', 'category', 'sponsorName', 'title', 'message',
+          'contactInfo', 'mediaUrl', 'position', 'durationSec',
+          'isActive', 'broadcastNonce', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(broadcastId) && isAdmin();
     }
 
     // ---------------------------------------------------------

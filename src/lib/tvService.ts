@@ -23,6 +23,7 @@ import {
 } from './firebase';
 import {
   SCHEMA_LIMITS,
+  BROADCAST_LIMITS,
   type Channel,
   type Movie,
   type MovieGenre,
@@ -32,6 +33,10 @@ import {
   type PlanTier,
   type VideoQuality,
   type SubscriberStatus,
+  type BroadcastMessage,
+  type BroadcastKind,
+  type BroadcastCategory,
+  type BroadcastPosition,
 } from '../types/tv';
 
 const LOCAL_FAVS_KEY = 'majaguas_tv_favorites_v1';
@@ -697,5 +702,187 @@ export async function recordWatchHistory(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// ------------------------------------------------------------------
+// Real-Time Broadcasts, Scrolling Tickers & Local Business Ads
+// ------------------------------------------------------------------
+export interface BroadcastInput {
+  kind: BroadcastKind;
+  category: BroadcastCategory;
+  sponsorName: string;
+  title: string;
+  message: string;
+  contactInfo: string;
+  mediaUrl: string;
+  position: BroadcastPosition;
+  durationSec: number;
+  isActive: boolean;
+  broadcastNonce?: number;
+}
+
+function normalizeBroadcastPayload(input: BroadcastInput) {
+  const safeSponsor =
+    input.sponsorName.trim().slice(0, BROADCAST_LIMITS.SPONSOR_MAX) || 'Majaguas.net16 C.A';
+  const safeTitle =
+    input.title.trim().slice(0, BROADCAST_LIMITS.TITLE_MAX) || 'Aviso en Vivo';
+  const safeMessage =
+    input.message.trim().slice(0, BROADCAST_LIMITS.MESSAGE_MAX) || safeTitle;
+  const safeContact = input.contactInfo.trim().slice(0, BROADCAST_LIMITS.CONTACT_MAX);
+
+  const rawMedia = input.mediaUrl.trim().slice(0, BROADCAST_LIMITS.MEDIA_URL_MAX);
+  const safeMedia =
+    rawMedia === '' || /^(\/|https?:\/\/).+/.test(rawMedia) ? rawMedia : '';
+
+  if (input.kind === 'video_spot' && !safeMedia) {
+    throw new Error(
+      'Para un spot de video publicitario debes pegar un enlace válido (.mp4, .webm o .m3u8).'
+    );
+  }
+
+  const safeDuration = Math.max(
+    BROADCAST_LIMITS.DURATION_MIN,
+    Math.min(BROADCAST_LIMITS.DURATION_MAX, Math.floor(Number(input.durationSec) || 20))
+  );
+
+  const safeNonce = Math.max(
+    1,
+    Math.min(1_000_000, Math.floor(Number(input.broadcastNonce) || 1))
+  );
+
+  return {
+    kind: input.kind,
+    category: input.category,
+    sponsorName: safeSponsor,
+    title: safeTitle,
+    message: safeMessage,
+    contactInfo: safeContact,
+    mediaUrl: safeMedia,
+    position: input.position,
+    durationSec: safeDuration,
+    isActive: Boolean(input.isActive),
+    broadcastNonce: safeNonce,
+  };
+}
+
+export function subscribeBroadcasts(
+  isAdminView: boolean,
+  onData: (broadcasts: BroadcastMessage[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'broadcasts';
+  const q = isAdminView
+    ? query(collection(db, path), limit(40))
+    : query(collection(db, path), where('isActive', '==', true), limit(10));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: BroadcastMessage[] = snapshot.docs
+        .map((d) => {
+          const data = d.data();
+          const updatedAtVal = data.updatedAt as { toMillis?: () => number } | null | undefined;
+          const updatedAtMs =
+            typeof updatedAtVal?.toMillis === 'function' ? updatedAtVal.toMillis() : Date.now();
+          return {
+            id: d.id,
+            kind: (data.kind as BroadcastKind) || 'ticker',
+            category: (data.category as BroadcastCategory) || 'aviso',
+            sponsorName: String(data.sponsorName || 'Majaguas.net16 C.A'),
+            title: String(data.title || ''),
+            message: String(data.message || ''),
+            contactInfo: String(data.contactInfo || ''),
+            mediaUrl: String(data.mediaUrl || ''),
+            position: (data.position as BroadcastPosition) || 'right',
+            durationSec: Number(data.durationSec || 20),
+            isActive: Boolean(data.isActive),
+            broadcastNonce: Number(data.broadcastNonce || 1),
+            createdBy: String(data.createdBy || ''),
+            updatedAtMs,
+          };
+        })
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function createBroadcast(input: BroadcastInput): Promise<string> {
+  const adminUid = auth.currentUser?.uid;
+  if (!adminUid) {
+    throw new Error('Debes iniciar sesión como administrador.');
+  }
+  const id = sanitizeId(`bcast_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `broadcasts/${id}`;
+  const payload = normalizeBroadcastPayload({ ...input, broadcastNonce: 1 });
+  try {
+    await setDoc(doc(db, 'broadcasts', id), {
+      ...payload,
+      createdBy: adminUid.slice(0, 128),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateBroadcast(
+  broadcastId: string,
+  input: BroadcastInput
+): Promise<void> {
+  const path = `broadcasts/${broadcastId}`;
+  const payload = normalizeBroadcastPayload(input);
+  try {
+    await updateDoc(doc(db, 'broadcasts', broadcastId), {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function relaunchBroadcast(broadcast: BroadcastMessage): Promise<void> {
+  const path = `broadcasts/${broadcast.id}`;
+  const nextNonce = Math.min(1_000_000, (broadcast.broadcastNonce || 1) + 1);
+  try {
+    await updateDoc(doc(db, 'broadcasts', broadcast.id), {
+      isActive: true,
+      broadcastNonce: nextNonce,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function stopBroadcast(broadcastId: string): Promise<void> {
+  const path = `broadcasts/${broadcastId}`;
+  try {
+    await updateDoc(doc(db, 'broadcasts', broadcastId), {
+      isActive: false,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeBroadcast(broadcastId: string): Promise<void> {
+  const path = `broadcasts/${broadcastId}`;
+  try {
+    await deleteDoc(doc(db, 'broadcasts', broadcastId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

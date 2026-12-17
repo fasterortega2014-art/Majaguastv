@@ -17,12 +17,14 @@ import {
   Settings,
   Film,
   RefreshCw,
+  Megaphone,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
   MOVIE_GENRES,
   PLAN_TIERS,
   VIDEO_QUALITIES,
+  type BroadcastMessage,
   type Channel,
   type ChannelCategory,
   type Movie,
@@ -32,6 +34,7 @@ import {
   type SubscriberStatus,
   type VideoQuality,
 } from '../types/tv';
+import { BroadcastAdminTab } from './BroadcastAdminTab';
 import {
   listSubscribersAdmin,
   createSubscriberRecord,
@@ -64,9 +67,10 @@ interface AdminPanelProps {
   usingFirestoreChannels: boolean;
   movies: Movie[];
   usingFirestoreMovies: boolean;
+  broadcasts: BroadcastMessage[];
 }
 
-type AdminTab = 'subscribers' | 'channels' | 'movies' | 'setup';
+type AdminTab = 'subscribers' | 'channels' | 'movies' | 'broadcasts' | 'setup';
 
 const ARTWORK_PRESETS = [
   { label: 'Horizonte del Llano (Predeterminado)', value: '' },
@@ -84,6 +88,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   usingFirestoreChannels,
   movies,
   usingFirestoreMovies,
+  broadcasts,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('subscribers');
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
@@ -900,6 +905,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('broadcasts')}
+          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'broadcasts'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Megaphone className="w-4 h-4" />
+          Avisos y Publicidad
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('setup')}
           className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'setup'
@@ -1397,7 +1414,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </section>
       )}
 
-      {/* TAB 4: SETUP INSTRUCTIONS FOR ISP OWNER */}
+      {/* TAB 4: REAL-TIME BROADCASTS & LOCAL BUSINESS ADS */}
+      {activeTab === 'broadcasts' && (
+        <BroadcastAdminTab broadcasts={broadcasts} onBanner={setBanner} />
+      )}
+
+      {/* TAB 5: SETUP INSTRUCTIONS FOR ISP OWNER */}
       {activeTab === 'setup' && (
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="rounded-xl bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 p-6 space-y-4">

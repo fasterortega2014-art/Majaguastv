@@ -331,12 +331,92 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Broadcast": {
+      "title": "Live Broadcast or Business Ad",
+      "description": "Real-time on-screen ticker announcement, side product image banner, or side promotional video spot sent by Majaguas.net16 C.A administrators to all connected subscribers.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["ticker", "image_card", "video_spot"]
+        },
+        "category": {
+          "type": "string",
+          "enum": ["aviso", "publicidad", "urgente"]
+        },
+        "sponsorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "contactInfo": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "position": {
+          "type": "string",
+          "enum": ["right", "left", "bottom", "top"]
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "broadcastNonce": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "kind",
+        "category",
+        "sponsorName",
+        "title",
+        "message",
+        "contactInfo",
+        "mediaUrl",
+        "position",
+        "durationSec",
+        "isActive",
+        "broadcastNonce",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/Admin" },
-      "description": "ISP administrators authorized to manage channels, movies, and subscribers."
+      "description": "ISP administrators authorized to manage channels, movies, broadcasts, and subscribers."
     },
     "/channels/{channelId}": {
       "schema": { "$ref": "#/entities/Channel" },
@@ -345,6 +425,10 @@
     "/movies/{movieId}": {
       "schema": { "$ref": "#/entities/Movie" },
       "description": "On-demand streaming movies (VOD) managed by Majaguas.net16 C.A."
+    },
+    "/broadcasts/{broadcastId}": {
+      "schema": { "$ref": "#/entities/Broadcast" },
+      "description": "Real-time announcements, scrolling tickers, side product images, and video ads broadcast to subscribers."
     },
     "/subscribers/{subscriberId}": {
       "schema": { "$ref": "#/entities/Subscriber" },
