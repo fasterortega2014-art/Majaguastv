@@ -6,6 +6,10 @@ import {
   handleTikTokLiveRequest,
   handleTikTokStreamProxy,
 } from './server/tiktokResolver.ts';
+import {
+  handleSubtitleFetch,
+  handleSubtitleTranslate,
+} from './server/subtitleService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,6 +20,7 @@ async function startServer() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use(express.json({ limit: '64kb' }));
 
   // TikTok Live HLS extractor & strict-allowlist HLS segment relay
   app.get('/api/tiktok-live', async (req, res) => {
@@ -24,6 +29,15 @@ async function startServer() {
 
   app.get('/api/tiktok-stream', async (req, res) => {
     await handleTikTokStreamProxy(req, res);
+  });
+
+  // Spanish VOD subtitle proxy (SSRF-safe) & automatic Spanish translation
+  app.get('/api/subtitle-fetch', async (req, res) => {
+    await handleSubtitleFetch(req, res);
+  });
+
+  app.post('/api/translate-subtitles', async (req, res) => {
+    await handleSubtitleTranslate(req, res);
   });
 
   if (!isProduction) {

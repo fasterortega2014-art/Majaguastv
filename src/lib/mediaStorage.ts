@@ -30,13 +30,23 @@ const ALLOWED_VIDEO_MIMES = new Set([
   'video/quicktime',
 ]);
 
-export interface UploadedMediaResult {
+export interface UploadedAdMediaResult {
   mediaUri: string;
   assetId: string;
   fileName: string;
   mimeType: string;
   byteSize: number;
   mediaKind: 'image' | 'video';
+  previewObjectUrl: string;
+}
+
+export interface UploadedMediaResult {
+  mediaUri: string;
+  assetId: string;
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+  mediaKind: 'image' | 'video' | 'subtitle';
   previewObjectUrl: string;
 }
 
@@ -245,7 +255,7 @@ function inferVideoMimeType(file: File): string {
 export async function uploadAdMediaFile(
   file: File,
   onProgress?: (percent: number, statusLabel: string) => void
-): Promise<UploadedMediaResult> {
+): Promise<UploadedAdMediaResult> {
   const adminUid = auth.currentUser?.uid;
   if (!adminUid) {
     throw new Error('Debes iniciar sesión como administrador para subir archivos.');
@@ -358,6 +368,94 @@ export async function uploadAdMediaFile(
     mimeType,
     byteSize: allBytes.length,
     mediaKind,
+    previewObjectUrl,
+  };
+}
+
+// ------------------------------------------------------------------
+// Upload Normalized Spanish WebVTT Subtitle File to Firestore Media Store
+// ------------------------------------------------------------------
+export async function uploadSubtitleVtt(
+  vttText: string,
+  fileName: string,
+  onProgress?: (percent: number, statusLabel: string) => void
+): Promise<UploadedMediaResult> {
+  const adminUid = auth.currentUser?.uid;
+  if (!adminUid) {
+    throw new Error('Debes iniciar sesión como administrador para subir subtítulos.');
+  }
+
+  const encoder = new TextEncoder();
+  const allBytes = encoder.encode(vttText);
+  if (allBytes.length === 0 || allBytes.length > 2 * 1024 * 1024) {
+    throw new Error('El archivo de subtítulos está vacío o excede 2 MB.');
+  }
+
+  const chunkCount = Math.ceil(allBytes.length / RAW_CHUNK_BYTES);
+  if (chunkCount < 1 || chunkCount > MAX_CHUNKS) {
+    throw new Error('El archivo de subtítulos excede el máximo de fragmentos permitidos.');
+  }
+
+  const assetId = `sub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  const baseName = fileName.replace(/\.(srt|vtt)$/i, '').trim() || assetId;
+  const safeFileName = `${baseName}_es.vtt`.slice(0, 120);
+  const mimeType = 'text/vtt';
+  const createdChunks: string[] = [];
+
+  onProgress?.(20, 'Guardando subtítulos en español para Smart TV...');
+
+  try {
+    await setDoc(doc(db, 'mediaAssets', assetId), {
+      fileName: safeFileName,
+      mimeType,
+      mediaKind: 'subtitle',
+      byteSize: allBytes.length,
+      chunkCount,
+      isActive: true,
+      createdBy: adminUid.slice(0, 128),
+      createdAt: serverTimestamp(),
+    });
+
+    for (let i = 0; i < chunkCount; i += 1) {
+      const start = i * RAW_CHUNK_BYTES;
+      const end = Math.min(start + RAW_CHUNK_BYTES, allBytes.length);
+      const b64 = bytesToBase64(allBytes.subarray(start, end));
+      const chunkId = makeChunkId(i);
+      const pct = Math.min(96, 30 + Math.round(((i + 1) / chunkCount) * 65));
+      onProgress?.(pct, `Subiendo subtítulos (${formatBytes(allBytes.length)})...`);
+
+      await setDoc(doc(db, 'mediaAssets', assetId, 'chunks', chunkId), {
+        assetId,
+        index: i,
+        data: b64,
+        createdBy: adminUid.slice(0, 128),
+        createdAt: serverTimestamp(),
+      });
+      createdChunks.push(chunkId);
+    }
+  } catch (error) {
+    for (const chunkId of createdChunks) {
+      await deleteDoc(doc(db, 'mediaAssets', assetId, 'chunks', chunkId)).catch(() => {});
+    }
+    await deleteDoc(doc(db, 'mediaAssets', assetId)).catch(() => {});
+    handleFirestoreError(error, OperationType.CREATE, `mediaAssets/${assetId}`);
+  }
+
+  const blob = new Blob([allBytes], { type: mimeType });
+  const mediaUri = `${MEDIA_URI_PREFIX}${assetId}`;
+  const previewObjectUrl = URL.createObjectURL(blob);
+  memoryUrlCache.set(assetId, previewObjectUrl);
+  await writeCachedBlob(assetId, blob);
+
+  onProgress?.(100, '¡Subtítulos en español listos!');
+
+  return {
+    mediaUri,
+    assetId,
+    fileName: safeFileName,
+    mimeType,
+    byteSize: allBytes.length,
+    mediaKind: 'subtitle',
     previewObjectUrl,
   };
 }

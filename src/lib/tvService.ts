@@ -29,6 +29,7 @@ import {
   type Channel,
   type Movie,
   type MovieGenre,
+  type MovieLanguage,
   type Subscriber,
   type WatchHistoryItem,
   type ChannelCategory,
@@ -48,6 +49,7 @@ import {
   type EventStatus,
 } from '../types/tv';
 import { detectEventPlatform } from './liveEmbeds';
+import { deleteUploadedMediaAsset, isUploadedMediaUri } from './mediaStorage';
 
 const LOCAL_FAVS_KEY = 'majaguas_tv_favorites_v1';
 const LOCAL_HISTORY_KEY = 'majaguas_tv_history_v1';
@@ -339,10 +341,19 @@ export interface MovieInput {
   synopsis: string;
   streamUrl: string;
   posterUrl: string;
+  language?: MovieLanguage;
+  subtitleUrl?: string;
   quality: VideoQuality;
   minPlan: PlanTier;
   isActive: boolean;
 }
+
+const VALID_MOVIE_LANGUAGES: MovieLanguage[] = [
+  'Español',
+  'Inglés',
+  'Subtitulada',
+  'Otro idioma',
+];
 
 function normalizeMoviePayload(input: MovieInput) {
   const safeTitle = input.title.trim().slice(0, 80) || 'Película Sin Título';
@@ -353,6 +364,17 @@ function normalizeMoviePayload(input: MovieInput) {
   const rawPoster = input.posterUrl.trim().slice(0, SCHEMA_LIMITS.ARTWORK_URL_MAX);
   const safePoster = rawPoster === '' || /^(\/|https?:\/\/).+/.test(rawPoster) ? rawPoster : '';
 
+  const rawSub = (input.subtitleUrl || '').trim().slice(0, SCHEMA_LIMITS.STREAM_URL_MAX);
+  const safeSub =
+    rawSub === '' || /^(\/|https?:\/\/).+/.test(rawSub) || isUploadedMediaUri(rawSub)
+      ? rawSub
+      : '';
+
+  const safeLanguage: MovieLanguage =
+    input.language && VALID_MOVIE_LANGUAGES.includes(input.language)
+      ? input.language
+      : 'Español';
+
   return {
     title: safeTitle,
     genre: input.genre,
@@ -361,6 +383,8 @@ function normalizeMoviePayload(input: MovieInput) {
     synopsis: input.synopsis.trim().slice(0, 360) || 'Disponible en streaming para clientes Majaguas.net16.',
     streamUrl: safeStream,
     posterUrl: safePoster,
+    language: safeLanguage,
+    subtitleUrl: safeSub,
     quality: input.quality,
     minPlan: input.minPlan,
     isActive: Boolean(input.isActive),
@@ -383,6 +407,7 @@ export function subscribeMovies(
       const list: Movie[] = snapshot.docs
         .map((d) => {
           const data = d.data();
+          const rawLang = String(data.language || '') as MovieLanguage;
           return {
             id: d.id,
             title: String(data.title || ''),
@@ -392,6 +417,8 @@ export function subscribeMovies(
             synopsis: String(data.synopsis || ''),
             streamUrl: String(data.streamUrl || ''),
             posterUrl: String(data.posterUrl || ''),
+            language: VALID_MOVIE_LANGUAGES.includes(rawLang) ? rawLang : 'Español',
+            subtitleUrl: String(data.subtitleUrl || ''),
             quality: (data.quality as VideoQuality) || 'HD',
             minPlan: (data.minPlan as PlanTier) || 'Basico',
             isActive: Boolean(data.isActive),
@@ -439,10 +466,13 @@ export async function updateMovie(movieId: string, input: MovieInput): Promise<v
   }
 }
 
-export async function removeMovie(movieId: string): Promise<void> {
+export async function removeMovie(movieId: string, subtitleUrl?: string): Promise<void> {
   const path = `movies/${movieId}`;
   try {
     await deleteDoc(doc(db, 'movies', movieId));
+    if (subtitleUrl && isUploadedMediaUri(subtitleUrl)) {
+      await deleteUploadedMediaAsset(subtitleUrl).catch(() => {});
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

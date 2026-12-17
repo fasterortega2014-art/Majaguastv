@@ -297,6 +297,16 @@
           "type": "string",
           "maxLength": 512
         },
+        "language": {
+          "type": "string",
+          "enum": ["Español", "Inglés", "Subtitulada", "Otro idioma"],
+          "description": "Original spoken language of the movie"
+        },
+        "subtitleUrl": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Optional Spanish subtitle file URL (https://..., /..., or uploaded media://<assetId>)"
+        },
         "quality": {
           "type": "string",
           "enum": ["SD", "HD", "FHD", "4K"]
@@ -600,12 +610,13 @@
             "image/gif",
             "video/mp4",
             "video/webm",
-            "video/quicktime"
+            "video/quicktime",
+            "text/vtt"
           ]
         },
         "mediaKind": {
           "type": "string",
-          "enum": ["image", "video"]
+          "enum": ["image", "video", "subtitle"]
         },
         "byteSize": {
           "type": "number"

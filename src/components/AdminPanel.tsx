@@ -20,10 +20,13 @@ import {
   Megaphone,
   Radio,
   Video,
+  Subtitles,
+  Languages,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
   MOVIE_GENRES,
+  MOVIE_LANGUAGES,
   PLAN_TIERS,
   VIDEO_QUALITIES,
   type BroadcastMessage,
@@ -32,6 +35,7 @@ import {
   type CommunityEvent,
   type Movie,
   type MovieGenre,
+  type MovieLanguage,
   type PlanTier,
   type RadioStation,
   type Subscriber,
@@ -67,6 +71,18 @@ import {
   type ParsedM3UChannel,
   type ParsedM3UResult,
 } from '../lib/defaultChannels';
+import {
+  uploadSubtitleVtt,
+  isUploadedMediaUri,
+  deleteUploadedMediaAsset,
+} from '../lib/mediaStorage';
+import {
+  decodeSubtitleBuffer,
+  parseSubtitles,
+  cuesToWebVtt,
+  translateCuesToSpanish,
+  loadSubtitlesFromUrl,
+} from '../lib/subtitles';
 
 interface AdminPanelProps {
   channels: Channel[];
@@ -155,6 +171,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [movSynopsis, setMovSynopsis] = useState('');
   const [movStreamUrl, setMovStreamUrl] = useState('');
   const [movPosterUrl, setMovPosterUrl] = useState('');
+  const [movLanguage, setMovLanguage] = useState<MovieLanguage>('Español');
+  const [movSubtitleUrl, setMovSubtitleUrl] = useState('');
+  const [movAutoTranslateSub, setMovAutoTranslateSub] = useState(true);
+  const [subProcessing, setSubProcessing] = useState(false);
+  const [subProgressPct, setSubProgressPct] = useState(0);
+  const [subProgressLabel, setSubProgressLabel] = useState('');
+  const [subError, setSubError] = useState<string | null>(null);
+  const [subSummary, setSubSummary] = useState('');
   const [movQuality, setMovQuality] = useState<VideoQuality>('FHD');
   const [movMinPlan, setMovMinPlan] = useState<PlanTier>('Basico');
   const [movIsActive, setMovIsActive] = useState(true);
@@ -616,6 +640,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setMovSynopsis('');
     setMovStreamUrl('');
     setMovPosterUrl(ARTWORK_ASSETS.cinema);
+    setMovLanguage('Inglés');
+    setMovSubtitleUrl('');
+    setMovAutoTranslateSub(true);
+    setSubProcessing(false);
+    setSubProgressPct(0);
+    setSubProgressLabel('');
+    setSubError(null);
+    setSubSummary('');
     setMovQuality('FHD');
     setMovMinPlan('Basico');
     setMovIsActive(true);
@@ -631,10 +663,119 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setMovSynopsis(mov.synopsis);
     setMovStreamUrl(mov.streamUrl);
     setMovPosterUrl(mov.posterUrl);
+    setMovLanguage(mov.language || 'Español');
+    setMovSubtitleUrl(mov.subtitleUrl || '');
+    setMovAutoTranslateSub((mov.language || 'Español') !== 'Español');
+    setSubProcessing(false);
+    setSubProgressPct(0);
+    setSubProgressLabel('');
+    setSubError(null);
+    setSubSummary(
+      mov.subtitleUrl
+        ? isUploadedMediaUri(mov.subtitleUrl)
+          ? 'Archivo de subtítulos en español cargado en el servidor'
+          : 'Enlace externo de subtítulos configurado'
+        : ''
+    );
     setMovQuality(mov.quality);
     setMovMinPlan(mov.minPlan);
     setMovIsActive(mov.isActive);
     setMovModalOpen(true);
+  };
+
+  const handleSubtitleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setSubError(null);
+    setSubProcessing(true);
+    setSubProgressPct(5);
+    setSubProgressLabel('Leyendo archivo de subtítulos...');
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const rawText = decodeSubtitleBuffer(buffer);
+      let cues = parseSubtitles(rawText);
+      if (cues.length === 0) {
+        throw new Error('No se encontraron líneas válidas de tiempo (.srt o .vtt) en este archivo.');
+      }
+
+      if (movAutoTranslateSub) {
+        cues = await translateCuesToSpanish(cues, {
+          sourceLanguage: movLanguage,
+          movieTitle: movTitle,
+          onProgress: (pct, label) => {
+            setSubProgressPct(Math.min(82, Math.round(pct * 0.8)));
+            setSubProgressLabel(label);
+          },
+        });
+      }
+
+      const vttText = cuesToWebVtt(cues);
+      const previousUri = movSubtitleUrl;
+      const uploaded = await uploadSubtitleVtt(vttText, file.name || movTitle || 'pelicula', (pct, label) => {
+        setSubProgressPct(movAutoTranslateSub ? 82 + Math.round(pct * 0.18) : pct);
+        setSubProgressLabel(label);
+      });
+
+      if (previousUri && isUploadedMediaUri(previousUri) && previousUri !== editingMov?.subtitleUrl) {
+        await deleteUploadedMediaAsset(previousUri).catch(() => {});
+      }
+
+      setMovSubtitleUrl(uploaded.mediaUri);
+      setSubSummary(
+        `${uploaded.fileName} · ${cues.length} líneas${movAutoTranslateSub ? ' traducidas al español' : ' en español'}`
+      );
+    } catch (err) {
+      setSubError(err instanceof Error ? err.message : 'No se pudo procesar el archivo de subtítulos.');
+    } finally {
+      setSubProcessing(false);
+    }
+  };
+
+  const handleTranslateExternalSubtitleUrl = async () => {
+    const trimmed = movSubtitleUrl.trim();
+    if (!trimmed || !/^https?:\/\//i.test(trimmed)) {
+      setSubError('Pega primero un enlace https:// a un archivo .srt o .vtt para traducirlo al español.');
+      return;
+    }
+
+    setSubError(null);
+    setSubProcessing(true);
+    setSubProgressPct(8);
+    setSubProgressLabel('Descargando subtítulos originales...');
+
+    try {
+      const originalCues = await loadSubtitlesFromUrl(trimmed);
+      if (originalCues.length === 0) {
+        throw new Error('El enlace no contiene subtítulos .srt o .vtt válidos.');
+      }
+
+      const spanishCues = await translateCuesToSpanish(originalCues, {
+        sourceLanguage: movLanguage,
+        movieTitle: movTitle,
+        onProgress: (pct, label) => {
+          setSubProgressPct(Math.min(82, Math.round(pct * 0.8)));
+          setSubProgressLabel(label);
+        },
+      });
+
+      const vttText = cuesToWebVtt(spanishCues);
+      const uploaded = await uploadSubtitleVtt(vttText, movTitle || 'pelicula_es', (pct, label) => {
+        setSubProgressPct(82 + Math.round(pct * 0.18));
+        setSubProgressLabel(label);
+      });
+
+      setMovSubtitleUrl(uploaded.mediaUri);
+      setSubSummary(`${uploaded.fileName} · ${spanishCues.length} líneas traducidas al español`);
+    } catch (err) {
+      setSubError(
+        err instanceof Error ? err.message : 'No se pudo traducir el enlace de subtítulos al español.'
+      );
+    } finally {
+      setSubProcessing(false);
+    }
   };
 
   const handleSaveMovie = async (e: React.FormEvent) => {
@@ -650,12 +791,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         synopsis: movSynopsis,
         streamUrl: movStreamUrl,
         posterUrl: movPosterUrl,
+        language: movLanguage,
+        subtitleUrl: movSubtitleUrl,
         quality: movQuality,
         minPlan: movMinPlan,
         isActive: movIsActive,
       };
       if (editingMov && usingFirestoreMovies) {
+        const oldSub = editingMov.subtitleUrl || '';
         await updateMovie(editingMov.id, payload);
+        if (oldSub && isUploadedMediaUri(oldSub) && oldSub !== movSubtitleUrl) {
+          await deleteUploadedMediaAsset(oldSub).catch(() => {});
+        }
         setBanner({ type: 'success', text: `Película "${movTitle}" actualizada.` });
       } else {
         await createMovie(payload);
@@ -674,7 +821,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleDeleteMovie = async (mov: Movie) => {
     try {
-      await removeMovie(mov.id);
+      await removeMovie(mov.id, mov.subtitleUrl);
       setBanner({ type: 'success', text: `Película "${mov.title}" eliminada.` });
     } catch (err) {
       setBanner({
@@ -692,7 +839,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     try {
       const count = movies.length;
       for (const m of movies) {
-        await removeMovie(m.id);
+        await removeMovie(m.id, m.subtitleUrl);
       }
       setBanner({
         type: 'success',
@@ -1408,7 +1555,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <tr key={mov.id} className="hover:bg-white/[0.03] transition-colors">
                     <td className="py-3.5 px-4 max-w-xs">
                       <p className="font-medium text-white truncate">{mov.title}</p>
-                      <p className="text-xs text-slate-400 truncate">{mov.synopsis}</p>
+                      <p className="text-xs text-slate-400 truncate">
+                        {mov.language || 'Español'}
+                        {mov.subtitleUrl ? ' · Subtítulos ES cargados' : ''}
+                      </p>
                     </td>
                     <td className="py-3.5 px-4 text-slate-300">{mov.genre}</td>
                     <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-300">
@@ -1979,6 +2129,132 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <option value="__custom">URL personalizada</option>
                   </select>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Idioma original del audio</label>
+                  <select
+                    value={movLanguage}
+                    onChange={(e) => {
+                      const nextLang = e.target.value as MovieLanguage;
+                      setMovLanguage(nextLang);
+                      setMovAutoTranslateSub(nextLang === 'Inglés' || nextLang === 'Otro idioma');
+                    }}
+                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
+                  >
+                    {MOVIE_LANGUAGES.map((lang) => (
+                      <option key={lang} value={lang}>
+                        {lang}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1 flex flex-col justify-end">
+                  <label className="flex items-center gap-2 text-xs text-slate-200 h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/15 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={movAutoTranslateSub}
+                      onChange={(e) => setMovAutoTranslateSub(e.target.checked)}
+                      className="accent-[#6BBF1A] w-4 h-4 shrink-0"
+                    />
+                    <span className="truncate">Traducir .SRT/.VTT al español al subir</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Spanish Subtitles Upload & Auto-Translate Box */}
+              <div className="rounded-xl bg-[#091511] border border-amber-200/18 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Subtitles className="w-4 h-4 text-[#80D926] shrink-0" />
+                    <p className="text-xs font-semibold text-white">
+                      Subtítulos en Español (.SRT o .VTT)
+                    </p>
+                  </div>
+                  <label className="tv-focus inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#071104] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{subProcessing ? 'Procesando...' : 'Subir .SRT / .VTT'}</span>
+                    <input
+                      type="file"
+                      accept=".srt,.vtt,text/vtt,application/x-subrip,text/plain"
+                      disabled={subProcessing}
+                      onChange={handleSubtitleFileUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Si el video .m3u8 trae subtítulos integrados en inglés u otro idioma, el reproductor los
+                  traduce al español automáticamente. También puedes subir un archivo .SRT/.VTT desde tu
+                  equipo o pegar un enlace externo:
+                </p>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={movSubtitleUrl}
+                    onChange={(e) => setMovSubtitleUrl(e.target.value)}
+                    placeholder="https://.../subtitulos.vtt o sube un archivo .srt arriba"
+                    disabled={subProcessing}
+                    className="tv-focus flex-1 h-9 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-xs font-mono text-white placeholder:text-slate-500"
+                  />
+                  {/^https?:\/\//i.test(movSubtitleUrl.trim()) && (
+                    <button
+                      type="button"
+                      disabled={subProcessing}
+                      onClick={handleTranslateExternalSubtitleUrl}
+                      className="tv-focus h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Languages className="w-3.5 h-3.5" />
+                      Traducir al Español
+                    </button>
+                  )}
+                  {movSubtitleUrl && !subProcessing && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMovSubtitleUrl('');
+                        setSubSummary('');
+                        setSubError(null);
+                      }}
+                      title="Quitar subtítulos"
+                      className="tv-focus h-9 px-2.5 rounded-lg bg-white/8 hover:bg-red-500/20 text-slate-300 hover:text-red-300 text-xs cursor-pointer shrink-0"
+                    >
+                      Quitar
+                    </button>
+                  )}
+                </div>
+
+                {subProcessing && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between text-xs text-[#80D926]">
+                      <span>{subProgressLabel || 'Procesando subtítulos...'}</span>
+                      <span className="font-mono tabular-nums">{subProgressPct}%</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full bg-[#6BBF1A] transition-all duration-300"
+                        style={{ width: `${Math.max(5, subProgressPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {subSummary && !subProcessing && (
+                  <p className="text-xs text-emerald-300 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{subSummary}</span>
+                  </p>
+                )}
+
+                {subError && (
+                  <p className="text-xs text-red-300 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{subError}</span>
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1">

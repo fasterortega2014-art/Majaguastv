@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import {
   Play,
@@ -13,14 +13,34 @@ import {
   Lock,
   Film,
   X,
+  Subtitles,
+  Languages,
 } from 'lucide-react';
 import type { Movie, PlanTier } from '../types/tv';
 import { PLAN_RANK } from '../types/tv';
+import {
+  findActiveCues,
+  isSpanishTrackLabel,
+  loadSubtitlesFromUrl,
+  readSubtitleSizePref,
+  stripSubtitleMarkup,
+  translateTextsToSpanish,
+  writeSubtitleSizePref,
+  type SubtitleCue,
+  type SubtitleSize,
+} from '../lib/subtitles';
 
 interface VodPlayerProps {
   movie: Movie;
   viewerPlan: PlanTier;
   onClose?: () => void;
+}
+
+interface EmbeddedTrackInfo {
+  index: number;
+  label: string;
+  lang: string;
+  isSpanish: boolean;
 }
 
 function formatDuration(sec: number): string {
@@ -39,6 +59,9 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const hideControlsTimerRef = useRef<number | null>(null);
+  const translationCacheRef = useRef<Map<string, string>>(new Map());
+  const inflightTranslationsRef = useRef<Set<string>>(new Set());
 
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
@@ -48,9 +71,134 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [streamState, setStreamState] = useState<'loading' | 'playing' | 'error'>('loading');
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [controlsVisible, setControlsVisible] = useState(true);
+
+  // Spanish Subtitles State
+  const [ccEnabled, setCcEnabled] = useState(true);
+  const [subtitleSize, setSubtitleSize] = useState<SubtitleSize>(() => readSubtitleSizePref());
+  const [subtitleOffsetSec, setSubtitleOffsetSec] = useState(0);
+  const [subtitleMenuOpen, setSubtitleMenuOpen] = useState(false);
+  const [externalCues, setExternalCues] = useState<SubtitleCue[]>([]);
+  const [externalSubState, setExternalSubState] = useState<'none' | 'loading' | 'ready' | 'error'>('none');
+  const [embeddedTracks, setEmbeddedTracks] = useState<EmbeddedTrackInfo[]>([]);
+  const [selectedEmbeddedIdx, setSelectedEmbeddedIdx] = useState<number>(-1);
+  const [autoTranslateEmbedded, setAutoTranslateEmbedded] = useState(true);
+  const [liveEmbeddedLines, setLiveEmbeddedLines] = useState<string[]>([]);
+  const [translatingLiveCue, setTranslatingLiveCue] = useState(false);
 
   const isLocked = PLAN_RANK[viewerPlan] < PLAN_RANK[movie.minPlan];
+  const hasExternalUrl = Boolean(movie.subtitleUrl && movie.subtitleUrl.trim());
+  const hasAnySubtitles = externalCues.length > 0 || embeddedTracks.length > 0;
 
+  const scheduleControlsHide = useCallback(() => {
+    if (hideControlsTimerRef.current !== null) {
+      window.clearTimeout(hideControlsTimerRef.current);
+      hideControlsTimerRef.current = null;
+    }
+    setControlsVisible(true);
+    if (isPlaying && !subtitleMenuOpen && streamState === 'playing' && !isLocked) {
+      hideControlsTimerRef.current = window.setTimeout(() => {
+        setControlsVisible(false);
+      }, 4200);
+    }
+  }, [isPlaying, subtitleMenuOpen, streamState, isLocked]);
+
+  useEffect(() => {
+    scheduleControlsHide();
+    return () => {
+      if (hideControlsTimerRef.current !== null) {
+        window.clearTimeout(hideControlsTimerRef.current);
+      }
+    };
+  }, [scheduleControlsHide]);
+
+  // 1. Load external / uploaded Spanish .VTT / .SRT subtitles when configured
+  useEffect(() => {
+    translationCacheRef.current.clear();
+    inflightTranslationsRef.current.clear();
+    setSubtitleOffsetSec(0);
+    setLiveEmbeddedLines([]);
+
+    if (!hasExternalUrl || isLocked) {
+      setExternalCues([]);
+      setExternalSubState('none');
+      return;
+    }
+
+    let cancelled = false;
+    setExternalSubState('loading');
+
+    loadSubtitlesFromUrl(movie.subtitleUrl || '')
+      .then((cues) => {
+        if (cancelled) return;
+        setExternalCues(cues);
+        setExternalSubState(cues.length > 0 ? 'ready' : 'error');
+        if (cues.length > 0) {
+          setCcEnabled(true);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setExternalCues([]);
+        setExternalSubState('error');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [movie.id, movie.subtitleUrl, hasExternalUrl, isLocked]);
+
+  // 2. Helper to translate embedded foreign subtitle cues to Spanish with caching
+  const translateAndDisplayEmbedded = useCallback(
+    async (rawLines: string[], isAlreadySpanish: boolean) => {
+      const cleaned = rawLines.map(stripSubtitleMarkup).filter(Boolean);
+      if (cleaned.length === 0) {
+        setLiveEmbeddedLines([]);
+        return;
+      }
+
+      if (isAlreadySpanish || !autoTranslateEmbedded) {
+        setLiveEmbeddedLines(cleaned);
+        return;
+      }
+
+      const cache = translationCacheRef.current;
+      const missing: string[] = [];
+      for (const line of cleaned) {
+        if (!cache.has(line) && !inflightTranslationsRef.current.has(line)) {
+          missing.push(line);
+        }
+      }
+
+      // Immediately show cached Spanish lines if available
+      const immediate = cleaned.map((line) => cache.get(line) || line);
+      setLiveEmbeddedLines(immediate);
+
+      if (missing.length === 0) return;
+
+      for (const m of missing) inflightTranslationsRef.current.add(m);
+      setTranslatingLiveCue(true);
+
+      try {
+        const translated = await translateTextsToSpanish(missing, {
+          sourceLanguage: movie.language || 'auto',
+          movieTitle: movie.title,
+        });
+        for (let i = 0; i < missing.length; i += 1) {
+          cache.set(missing[i], stripSubtitleMarkup(translated[i] || missing[i]));
+        }
+        setLiveEmbeddedLines(cleaned.map((line) => cache.get(line) || line));
+      } catch {
+        // Keep original lines gracefully if translation endpoint is temporarily busy
+      } finally {
+        for (const m of missing) inflightTranslationsRef.current.delete(m);
+        setTranslatingLiveCue(false);
+      }
+    },
+    [autoTranslateEmbedded, movie.language, movie.title]
+  );
+
+  // 3. Video + HLS initialization & embedded subtitle track auto-detection
   useEffect(() => {
     const video = videoRef.current;
     if (!video || isLocked) {
@@ -64,6 +212,9 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
     setStreamState('loading');
     setCurrentTime(0);
     setDuration(0);
+    setEmbeddedTracks([]);
+    setSelectedEmbeddedIdx(-1);
+    setLiveEmbeddedLines([]);
 
     const cleanup = () => {
       if (hlsRef.current) {
@@ -103,18 +254,70 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
       }
     };
 
+    const syncNativeTextTracks = () => {
+      const tracks = video.textTracks;
+      if (!tracks || tracks.length === 0) return;
+      const list: EmbeddedTrackInfo[] = [];
+      for (let i = 0; i < tracks.length; i += 1) {
+        const tr = tracks[i];
+        if (tr.kind !== 'subtitles' && tr.kind !== 'captions') continue;
+        const lang = tr.language || '';
+        const label = tr.label || (lang ? lang.toUpperCase() : `Pista ${i + 1}`);
+        list.push({
+          index: i,
+          label,
+          lang,
+          isSpanish: isSpanishTrackLabel(lang, label),
+        });
+      }
+      if (list.length > 0) {
+        setEmbeddedTracks(list);
+        const spanish = list.find((t) => t.isSpanish);
+        setSelectedEmbeddedIdx((prev) => (prev >= 0 ? prev : (spanish || list[0]).index));
+      }
+    };
+
     const onTimeUpdate = () => setCurrentTime(video.currentTime || 0);
-    const onLoadedMeta = () => setDuration(video.duration || 0);
+    const onLoadedMeta = () => {
+      setDuration(video.duration || 0);
+      syncNativeTextTracks();
+    };
 
     video.addEventListener('timeupdate', onTimeUpdate);
     video.addEventListener('loadedmetadata', onLoadedMeta);
+    video.textTracks?.addEventListener?.('addtrack', syncNativeTextTracks);
 
     if (isHlsUrl && Hls.isSupported()) {
-      const hls = new Hls({ enableWorker: true, maxBufferLength: 30 });
+      const hls = new Hls({
+        enableWorker: true,
+        maxBufferLength: 30,
+        renderTextTracksNatively: true,
+      });
       hlsRef.current = hls;
       hls.loadSource(url);
       hls.attachMedia(video);
+
       hls.on(Hls.Events.MANIFEST_PARSED, () => tryAutoplay());
+      hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_evt, data) => {
+        const tracks = data.subtitleTracks || hls.subtitleTracks || [];
+        const mapped: EmbeddedTrackInfo[] = tracks.map((t, idx) => ({
+          index: idx,
+          label: t.name || (t.lang ? t.lang.toUpperCase() : `Subtítulo ${idx + 1}`),
+          lang: t.lang || '',
+          isSpanish: isSpanishTrackLabel(t.lang, t.name),
+        }));
+        setEmbeddedTracks(mapped);
+        if (mapped.length > 0) {
+          const spanish = mapped.find((t) => t.isSpanish);
+          const chosen = spanish || mapped[0];
+          setSelectedEmbeddedIdx(chosen.index);
+          if (!hasExternalUrl) {
+            hls.subtitleTrack = chosen.index;
+            setCcEnabled(true);
+          }
+        }
+      });
+
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (data.fatal) {
           if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
@@ -135,6 +338,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
         video.removeEventListener('error', onError);
         video.removeEventListener('timeupdate', onTimeUpdate);
         video.removeEventListener('loadedmetadata', onLoadedMeta);
+        video.textTracks?.removeEventListener?.('addtrack', syncNativeTextTracks);
         cleanup();
       };
     }
@@ -142,16 +346,104 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
     return () => {
       video.removeEventListener('timeupdate', onTimeUpdate);
       video.removeEventListener('loadedmetadata', onLoadedMeta);
+      video.textTracks?.removeEventListener?.('addtrack', syncNativeTextTracks);
       cleanup();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [movie.id, movie.streamUrl, isLocked, reloadNonce]);
+
+  // 4. Bind selected embedded track cuechange listener so cues render in our unified Spanish TV overlay
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || externalCues.length > 0 || !ccEnabled || selectedEmbeddedIdx < 0) {
+      // Keep all native browser tracks disabled/hidden so native subtitles never double-render
+      if (video?.textTracks) {
+        for (let i = 0; i < video.textTracks.length; i += 1) {
+          video.textTracks[i].mode = 'disabled';
+        }
+      }
+      if (externalCues.length === 0) {
+        setLiveEmbeddedLines([]);
+      }
+      return;
+    }
+
+    if (hlsRef.current && hlsRef.current.subtitleTracks?.length > selectedEmbeddedIdx) {
+      hlsRef.current.subtitleTrack = selectedEmbeddedIdx;
+    }
+
+    const activeInfo = embeddedTracks.find((t) => t.index === selectedEmbeddedIdx);
+    const tracks = video.textTracks;
+    if (!tracks || tracks.length === 0) return;
+
+    const targetTrack = tracks[selectedEmbeddedIdx] || tracks[0];
+    if (!targetTrack) return;
+
+    for (let i = 0; i < tracks.length; i += 1) {
+      tracks[i].mode = tracks[i] === targetTrack ? 'hidden' : 'disabled';
+    }
+
+    const handleCueChange = () => {
+      const activeList = targetTrack.activeCues;
+      if (!activeList || activeList.length === 0) {
+        setLiveEmbeddedLines([]);
+        return;
+      }
+      const lines: string[] = [];
+      for (let i = 0; i < activeList.length; i += 1) {
+        const cue = activeList[i] as VTTCue;
+        if (typeof cue.text === 'string' && cue.text.trim()) {
+          lines.push(cue.text);
+        }
+      }
+      void translateAndDisplayEmbedded(lines, Boolean(activeInfo?.isSpanish));
+    };
+
+    handleCueChange();
+    targetTrack.addEventListener('cuechange', handleCueChange);
+    return () => {
+      targetTrack.removeEventListener('cuechange', handleCueChange);
+    };
+  }, [
+    ccEnabled,
+    externalCues.length,
+    selectedEmbeddedIdx,
+    embeddedTracks,
+    translateAndDisplayEmbedded,
+  ]);
 
   useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
+
+  // Keyboard shortcut: C toggles Spanish subtitles, Space toggles Play/Pause
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+        return;
+      }
+      if (e.key === 'c' || e.key === 'C') {
+        setCcEnabled((prev) => !prev);
+        scheduleControlsHide();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [scheduleControlsHide]);
+
+  const activeExternalLines = useMemo(() => {
+    if (!ccEnabled || externalCues.length === 0) return [];
+    return findActiveCues(externalCues, currentTime, subtitleOffsetSec).map((c) => c.text);
+  }, [ccEnabled, externalCues, currentTime, subtitleOffsetSec]);
+
+  const displayedSubtitleLines = useMemo(() => {
+    if (!ccEnabled) return [];
+    if (externalCues.length > 0) return activeExternalLines;
+    return liveEmbeddedLines;
+  }, [ccEnabled, externalCues.length, activeExternalLines, liveEmbeddedLines]);
 
   const togglePlay = () => {
     const video = videoRef.current;
@@ -162,6 +454,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
       video.pause();
       setIsPlaying(false);
     }
+    scheduleControlsHide();
   };
 
   const seekBy = (deltaSeconds: number) => {
@@ -170,6 +463,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
     const next = Math.max(0, Math.min(video.duration, video.currentTime + deltaSeconds));
     video.currentTime = next;
     setCurrentTime(next);
+    scheduleControlsHide();
   };
 
   const handleScrub = (nextSec: number) => {
@@ -177,6 +471,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
     if (!video) return;
     video.currentTime = nextSec;
     setCurrentTime(nextSec);
+    scheduleControlsHide();
   };
 
   const toggleMute = () => {
@@ -184,6 +479,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
     if (!video) return;
     video.muted = !video.muted;
     setIsMuted(video.muted);
+    scheduleControlsHide();
   };
 
   const handleVolume = (val: number) => {
@@ -194,6 +490,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
       video.muted = val === 0;
       setIsMuted(val === 0);
     }
+    scheduleControlsHide();
   };
 
   const toggleFullscreen = () => {
@@ -206,9 +503,29 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
     }
   };
 
+  const handleChangeSubtitleSize = (next: SubtitleSize) => {
+    setSubtitleSize(next);
+    writeSubtitleSizePref(next);
+    scheduleControlsHide();
+  };
+
+  const subtitleTextClass =
+    subtitleSize === 'lg'
+      ? 'text-lg sm:text-2xl md:text-3xl'
+      : subtitleSize === 'sm'
+        ? 'text-xs sm:text-sm md:text-base'
+        : 'text-sm sm:text-lg md:text-2xl';
+
+  const selectedTrackObj = embeddedTracks.find((t) => t.index === selectedEmbeddedIdx) || null;
+  const showOverlayBar = controlsVisible || !isPlaying || subtitleMenuOpen || streamState !== 'playing';
+
   return (
     <div
       ref={containerRef}
+      onMouseMove={scheduleControlsHide}
+      onClick={() => {
+        if (!controlsVisible) scheduleControlsHide();
+      }}
       className="relative aspect-video w-full rounded-2xl overflow-hidden bg-[#050C09] border border-amber-200/20 shadow-[0_20px_60px_rgba(0,0,0,0.6)] group select-none"
     >
       {!isLocked && (
@@ -229,10 +546,38 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
           type="button"
           onClick={onClose}
           aria-label="Cerrar reproductor de película"
-          className="tv-focus absolute top-4 right-4 z-30 w-10 h-10 rounded-lg bg-[#07110E]/80 hover:bg-[#07110E] border border-amber-200/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+          className={`tv-focus absolute top-4 right-4 z-30 w-10 h-10 rounded-lg bg-[#07110E]/80 hover:bg-[#07110E] border border-amber-200/20 text-white flex items-center justify-center transition-opacity cursor-pointer ${
+            showOverlayBar ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
         >
           <X className="w-5 h-5" />
         </button>
+      )}
+
+      {/* Cinema-Grade Spanish Subtitle Overlay (Safe React Text Nodes Only) */}
+      {!isLocked && streamState === 'playing' && ccEnabled && displayedSubtitleLines.length > 0 && (
+        <div
+          aria-live="polite"
+          className={`pointer-events-none absolute inset-x-4 sm:inset-x-10 z-20 flex flex-col items-center gap-1.5 text-center transition-all duration-300 ${
+            showOverlayBar ? 'bottom-32 sm:bottom-36' : 'bottom-6 sm:bottom-10'
+          }`}
+        >
+          {displayedSubtitleLines.map((cueText, idx) => (
+            <div
+              key={`${idx}_${cueText.slice(0, 18)}`}
+              className="max-w-4xl rounded-md bg-black/82 px-3.5 py-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.75)]"
+            >
+              {cueText.split('\n').map((line, lineIdx) => (
+                <p
+                  key={lineIdx}
+                  className={`${subtitleTextClass} font-semibold text-white leading-snug tracking-wide drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]`}
+                >
+                  {line}
+                </p>
+              ))}
+            </div>
+          ))}
+        </div>
       )}
 
       {(isLocked || streamState !== 'playing') && (
@@ -268,7 +613,10 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
                 <div className="w-10 h-10 rounded-full border-2 border-[#6BBF1A]/30 border-t-[#80D926] animate-spin mx-auto" />
                 <div className="space-y-1">
                   <p className="font-display text-lg font-semibold text-white">Cargando {movie.title}</p>
-                  <p className="text-xs text-slate-300">Preparando streaming VOD {movie.quality}</p>
+                  <p className="text-xs text-slate-300">
+                    Preparando streaming VOD {movie.quality}
+                    {hasExternalUrl ? ' · Cargando subtítulos ES' : ''}
+                  </p>
                 </div>
               </>
             ) : (
@@ -293,12 +641,161 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
         </div>
       )}
 
+      {/* Subtitle Options Popover (Size, Sync Offset, Embedded Track & Auto-Translate) */}
+      {subtitleMenuOpen && !isLocked && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute right-4 bottom-24 z-30 w-72 rounded-xl bg-[#0A1612]/96 backdrop-blur-xl border border-amber-200/20 p-4 shadow-2xl space-y-3.5"
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Subtitles className="w-4 h-4 text-[#80D926]" />
+              <p className="font-display text-sm font-semibold text-white">Subtítulos en Español</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSubtitleMenuOpen(false)}
+              className="text-slate-400 hover:text-white cursor-pointer"
+              aria-label="Cerrar menú de subtítulos"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-slate-300">Mostrar subtítulos</span>
+            <button
+              type="button"
+              onClick={() => setCcEnabled((v) => !v)}
+              className={`tv-focus h-7 px-3 rounded-md font-semibold cursor-pointer ${
+                ccEnabled
+                  ? 'bg-[#6BBF1A] text-[#071104]'
+                  : 'bg-white/10 text-slate-300 hover:bg-white/20'
+              }`}
+            >
+              {ccEnabled ? 'Activados' : 'Desactivados'}
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="text-xs text-slate-400">Tamaño de letra para TV</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'sm', label: 'Pequeño' },
+                  { id: 'md', label: 'Mediano' },
+                  { id: 'lg', label: 'Grande' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleChangeSubtitleSize(opt.id)}
+                  className={`tv-focus h-8 rounded-md text-xs font-medium cursor-pointer ${
+                    subtitleSize === opt.id
+                      ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+                      : 'bg-white/8 text-slate-200 hover:bg-white/15'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {externalCues.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-400">Sincronización</span>
+                <span className="font-mono text-white">
+                  {subtitleOffsetSec > 0 ? `+${subtitleOffsetSec.toFixed(1)}s` : `${subtitleOffsetSec.toFixed(1)}s`}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSubtitleOffsetSec((v) => Number((v - 0.5).toFixed(1)))}
+                  className="tv-focus h-8 rounded-md bg-white/8 hover:bg-white/15 text-xs font-mono text-white cursor-pointer"
+                >
+                  -0.5s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubtitleOffsetSec(0)}
+                  className="tv-focus h-8 rounded-md bg-white/8 hover:bg-white/15 text-xs text-slate-200 cursor-pointer"
+                >
+                  Normal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubtitleOffsetSec((v) => Number((v + 0.5).toFixed(1)))}
+                  className="tv-focus h-8 rounded-md bg-white/8 hover:bg-white/15 text-xs font-mono text-white cursor-pointer"
+                >
+                  +0.5s
+                </button>
+              </div>
+            </div>
+          )}
+
+          {externalCues.length === 0 && embeddedTracks.length > 0 && (
+            <div className="space-y-2 border-t border-white/10 pt-2.5">
+              <p className="text-xs text-slate-400">Pistas integradas del video</p>
+              <div className="space-y-1 max-h-28 overflow-y-auto">
+                {embeddedTracks.map((tr) => (
+                  <button
+                    key={tr.index}
+                    type="button"
+                    onClick={() => {
+                      setSelectedEmbeddedIdx(tr.index);
+                      setCcEnabled(true);
+                    }}
+                    className={`tv-focus w-full text-left px-2.5 py-1.5 rounded-md text-xs flex items-center justify-between cursor-pointer ${
+                      selectedEmbeddedIdx === tr.index
+                        ? 'bg-[#6BBF1A]/20 text-[#85E62E] font-medium'
+                        : 'bg-white/5 text-slate-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <span className="truncate">{tr.label}</span>
+                    <span className="text-[11px] text-slate-400 ml-2 shrink-0">
+                      {tr.isSpanish ? 'ES' : tr.lang.toUpperCase() || 'EXT'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              {selectedTrackObj && !selectedTrackObj.isSpanish && (
+                <label className="flex items-center gap-2 text-xs text-slate-200 pt-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoTranslateEmbedded}
+                    onChange={(e) => setAutoTranslateEmbedded(e.target.checked)}
+                    className="accent-[#6BBF1A] w-3.5 h-3.5"
+                  />
+                  <span>Traducir pista al español automáticamente</span>
+                </label>
+              )}
+            </div>
+          )}
+
+          {!hasAnySubtitles && externalSubState !== 'loading' && (
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Esta película no tiene pista de subtítulos adjunta todavía. El administrador puede subir un
+              archivo .SRT o .VTT desde el Panel ISP.
+            </p>
+          )}
+        </div>
+      )}
+
       {/* VOD Controls Overlay */}
-      <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/70 to-transparent pt-14 pb-5 px-5 md:px-7">
+      <div
+        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/72 to-transparent pt-14 pb-5 px-5 md:px-7 transition-opacity duration-300 ${
+          showOverlayBar ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+      >
         <div className="space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs text-slate-300">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-300">
                 <span className="text-[#80D926] font-medium">Cine VOD</span>
                 <span aria-hidden="true">·</span>
                 <span>{movie.genre}</span>
@@ -306,6 +803,20 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
                 <span className="font-mono tabular-nums">{movie.year}</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono">{movie.quality}</span>
+                {movie.language && movie.language !== 'Español' && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-amber-200">{movie.language}</span>
+                  </>
+                )}
+                {hasAnySubtitles && ccEnabled && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-[#85E62E] font-medium">
+                      {translatingLiveCue ? 'Traduciendo ES...' : 'Subtítulos ES'}
+                    </span>
+                  </>
+                )}
               </div>
               <h2 className="font-display text-xl md:text-2xl font-bold text-white truncate">
                 {movie.title}
@@ -403,14 +914,55 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
-              className="tv-focus w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
-            >
-              {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
-            </button>
+            <div className="flex items-center gap-2">
+              {!isLocked && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCcEnabled((prev) => !prev);
+                      scheduleControlsHide();
+                    }}
+                    title="Activar o desactivar subtítulos en español (tecla C)"
+                    aria-label="Subtítulos en español"
+                    className={`tv-focus h-10 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                      ccEnabled && hasAnySubtitles
+                        ? 'bg-[#6BBF1A] hover:bg-[#80D926] text-[#071104]'
+                        : 'bg-white/10 hover:bg-white/20 text-white'
+                    }`}
+                  >
+                    <Subtitles className="w-4 h-4" />
+                    <span>{ccEnabled ? 'Sub ES' : 'CC Off'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSubtitleMenuOpen((open) => !open);
+                    }}
+                    title="Opciones de subtítulos (tamaño, sincronización, pista)"
+                    aria-label="Ajustes de subtítulos"
+                    className={`tv-focus w-10 h-10 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                      subtitleMenuOpen
+                        ? 'bg-amber-400/25 text-amber-200 border border-amber-300/40'
+                        : 'bg-white/10 hover:bg-white/20 text-white'
+                    }`}
+                  >
+                    <Languages className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+                className="tv-focus w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+              >
+                {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
         </div>
       </div>

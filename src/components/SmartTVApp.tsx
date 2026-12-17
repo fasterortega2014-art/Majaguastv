@@ -975,7 +975,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                   />
                   <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="space-y-1 max-w-3xl">
-                      <div className="flex items-center gap-2 text-xs text-slate-300">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-300">
                         <span className="text-amber-300 font-medium">{activeMovie.genre}</span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono tabular-nums">{activeMovie.year}</span>
@@ -983,6 +983,18 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                         <span className="font-mono tabular-nums">{activeMovie.durationMin} min</span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono">{activeMovie.quality}</span>
+                        {activeMovie.language && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{activeMovie.language}</span>
+                          </>
+                        )}
+                        {activeMovie.subtitleUrl && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#85E62E] font-medium">Subtítulos ES</span>
+                          </>
+                        )}
                       </div>
                       <h2 className="font-display text-xl font-semibold text-white">
                         {activeMovie.title}
@@ -1084,9 +1096,12 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                           <p className="text-xs text-slate-300/85 line-clamp-2 leading-relaxed">
                             {mov.synopsis}
                           </p>
-                          <div className="flex items-center justify-between text-xs text-slate-300/75 pt-1">
-                            <span className="font-mono">{mov.quality} · Plan {mov.minPlan}</span>
-                            {isCurrent && <span className="text-[#85E62E] font-medium">Reproduciendo</span>}
+                          <div className="flex items-center justify-between text-xs text-slate-300/75 pt-1 gap-2">
+                            <span className="font-mono truncate">
+                              {mov.quality} · Plan {mov.minPlan}
+                              {mov.subtitleUrl ? ' · Sub ES' : mov.language && mov.language !== 'Español' ? ` · ${mov.language}` : ''}
+                            </span>
+                            {isCurrent && <span className="text-[#85E62E] font-medium shrink-0">Reproduciendo</span>}
                           </div>
                         </div>
                       </button>

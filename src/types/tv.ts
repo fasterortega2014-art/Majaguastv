@@ -114,6 +114,15 @@ export const MOVIE_GENRES: MovieGenre[] = [
   'Familia',
 ];
 
+export type MovieLanguage = 'Español' | 'Inglés' | 'Subtitulada' | 'Otro idioma';
+
+export const MOVIE_LANGUAGES: MovieLanguage[] = [
+  'Español',
+  'Inglés',
+  'Subtitulada',
+  'Otro idioma',
+];
+
 export interface Movie {
   id: string;
   title: string;
@@ -123,6 +132,8 @@ export interface Movie {
   synopsis: string;
   streamUrl: string;
   posterUrl: string;
+  language?: MovieLanguage;
+  subtitleUrl?: string;
   quality: VideoQuality;
   minPlan: PlanTier;
   isActive: boolean;
