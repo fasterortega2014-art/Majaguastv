@@ -27,6 +27,7 @@ import { VodPlayer } from './VodPlayer';
 import { ChannelCard } from './ChannelCard';
 import { AdminPanel } from './AdminPanel';
 import { PWAInstallButton } from './PWAInstallButton';
+import { focusFirstInteractiveElement } from '../hooks/useGlobalSpatialNavigation';
 
 type NavSection = 'live' | 'movies' | 'epg' | 'favorites' | 'account' | 'admin';
 
@@ -96,6 +97,19 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
       setCurrentChannelId(playableChannels[0].id);
     }
   }, [playableChannels, currentChannelId]);
+
+  const mainRef = useRef<HTMLElement | null>(null);
+
+  // When switching TV sections, ensure focus never drops onto document.body
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body || active === document.documentElement) {
+        focusFirstInteractiveElement(mainRef.current || undefined);
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [section]);
 
   const activeChannel = useMemo(
     () => playableChannels.find((c) => c.id === currentChannelId) || playableChannels[0] || null,
@@ -282,7 +296,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
       )}
 
       {/* Main Content Viewport */}
-      <main className="relative z-10 flex-1 w-full max-w-[1440px] mx-auto px-5 md:px-10 py-6 md:py-8">
+      <main ref={mainRef} className="relative z-10 flex-1 w-full max-w-[1440px] mx-auto px-5 md:px-10 py-6 md:py-8">
         {/* VIEW 1: LIVE TV (HERO PLAYER + QUICK ZAP SIDEBAR + CHANNEL CATALOG) */}
         {section === 'live' && (
           <div className="space-y-9">
@@ -311,16 +325,17 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                   </span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto tv-scroll divide-y divide-amber-200/8">
-                  {playableChannels.map((ch) => {
+                <div className="flex-1 overflow-y-auto tv-scroll p-1.5 space-y-1">
+                  {playableChannels.map((ch, idx) => {
                     const isSelected = ch.id === activeChannel?.id;
                     const locked = PLAN_RANK[session.plan] < PLAN_RANK[ch.minPlan];
                     return (
                       <button
                         key={ch.id}
                         type="button"
+                        data-tv-autofocus={idx === 0 ? 'true' : undefined}
                         onClick={() => selectChannel(ch)}
-                        className={`tv-focus w-full px-4 py-3 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                        className={`tv-focus tv-rail-item w-full px-3.5 py-2.5 rounded-xl text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                           isSelected
                             ? 'bg-gradient-to-r from-[#6BBF1A]/22 to-amber-400/10 text-white'
                             : 'hover:bg-white/[0.05] text-slate-200'

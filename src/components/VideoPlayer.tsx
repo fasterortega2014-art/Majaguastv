@@ -257,6 +257,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       ref={containerRef}
       onMouseMove={bumpOverlay}
       onClick={bumpOverlay}
+      onFocusCapture={bumpOverlay}
       className="relative aspect-video w-full rounded-2xl overflow-hidden bg-[#050C09] border border-amber-200/20 shadow-[0_20px_60px_rgba(0,0,0,0.6)] group select-none"
     >
       {/* Underlying live video element */}
@@ -451,7 +452,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) => handleVolumeChange(Number(e.target.value))}
                   aria-label="Volumen"
-                  className="w-20 accent-[#6BBF1A] cursor-pointer"
+                  className="tv-focus w-20 rounded-md accent-[#6BBF1A] cursor-pointer"
                 />
               </div>
             </div>

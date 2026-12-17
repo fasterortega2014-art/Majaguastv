@@ -28,7 +28,6 @@ interface LoginScreenProps {
 
 type AuthMode = 'login' | 'register';
 type ActiveField = 'username' | 'firstName' | 'lastName' | 'password' | 'confirmPassword';
-type NavDirection = 'up' | 'down' | 'left' | 'right';
 
 const TV_KEY_ROWS = [
   ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
@@ -36,74 +35,6 @@ const TV_KEY_ROWS = [
   ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', '.'],
   ['z', 'x', 'c', 'v', 'b', 'n', 'm', ' ', '-', '@'],
 ];
-
-function isElementVisible(el: HTMLElement): boolean {
-  if (el.hasAttribute('disabled') || el.getAttribute('aria-hidden') === 'true') return false;
-  const rect = el.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return false;
-  const style = window.getComputedStyle(el);
-  return style.visibility !== 'hidden' && style.display !== 'none';
-}
-
-function findNextSpatialTarget(
-  current: HTMLElement,
-  candidates: HTMLElement[],
-  direction: NavDirection
-): HTMLElement | null {
-  const curRect = current.getBoundingClientRect();
-  const curCx = curRect.left + curRect.width / 2;
-  const curCy = curRect.top + curRect.height / 2;
-
-  let bestEl: HTMLElement | null = null;
-  let bestScore = Number.POSITIVE_INFINITY;
-
-  for (const el of candidates) {
-    if (el === current) continue;
-    const rect = el.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-
-    const dx = cx - curCx;
-    const dy = cy - curCy;
-
-    let primaryDist = 0;
-    let secondaryDist = 0;
-    let overlapsCrossAxis = false;
-
-    if (direction === 'down') {
-      if (cy <= curCy + 4) continue;
-      primaryDist = Math.max(0, rect.top - curRect.bottom) + dy * 0.35;
-      secondaryDist = Math.abs(dx);
-      overlapsCrossAxis = rect.left < curRect.right && rect.right > curRect.left;
-    } else if (direction === 'up') {
-      if (cy >= curCy - 4) continue;
-      primaryDist = Math.max(0, curRect.top - rect.bottom) + Math.abs(dy) * 0.35;
-      secondaryDist = Math.abs(dx);
-      overlapsCrossAxis = rect.left < curRect.right && rect.right > curRect.left;
-    } else if (direction === 'right') {
-      if (cx <= curCx + 4) continue;
-      primaryDist = Math.max(0, rect.left - curRect.right) + dx * 0.35;
-      secondaryDist = Math.abs(dy);
-      overlapsCrossAxis = rect.top < curRect.bottom && rect.bottom > curRect.top;
-    } else {
-      if (cx >= curCx - 4) continue;
-      primaryDist = Math.max(0, curRect.left - rect.right) + Math.abs(dx) * 0.35;
-      secondaryDist = Math.abs(dy);
-      overlapsCrossAxis = rect.top < curRect.bottom && rect.bottom > curRect.top;
-    }
-
-    // Strongly prefer items aligned on the same row (for left/right) or column (for up/down)
-    const crossWeight = overlapsCrossAxis ? 0.65 : 3.2;
-    const score = primaryDist + secondaryDist * crossWeight;
-
-    if (score < bestScore) {
-      bestScore = score;
-      bestEl = el;
-    }
-  }
-
-  return bestEl;
-}
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
   const [mode, setMode] = useState<AuthMode>('login');
@@ -195,109 +126,53 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
     return () => window.removeEventListener('keydown', onAdminShortcut);
   }, [triggerAdminGoogleSignIn]);
 
-  // Full Smart TV Remote D-Pad spatial navigation (ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Enter)
+  // Enter-key smart progression between inputs on Smart TV (arrows handled by global D-pad engine)
   useEffect(() => {
-    const onRemoteKeyDown = (e: KeyboardEvent) => {
+    const onEnterProgress = (e: KeyboardEvent) => {
       const container = screenRef.current;
       if (!container) return;
 
       const key = e.key;
       const code = e.keyCode;
-
-      let direction: NavDirection | null = null;
-      if (key === 'ArrowUp' || key === 'Up' || code === 38) direction = 'up';
-      else if (key === 'ArrowDown' || key === 'Down' || code === 40) direction = 'down';
-      else if (key === 'ArrowLeft' || key === 'Left' || code === 37) direction = 'left';
-      else if (key === 'ArrowRight' || key === 'Right' || code === 39) direction = 'right';
+      if (key !== 'Enter' && key !== 'NumpadEnter' && code !== 13 && code !== 23) return;
 
       const activeEl = document.activeElement as HTMLElement | null;
+      if (!activeEl || !container.contains(activeEl) || activeEl.tagName !== 'INPUT') return;
 
-      // Support Android TV / Fire TV DPAD_CENTER (keyCode 23) and Enter on buttons
-      if (key === 'Enter' || key === 'NumpadEnter' || code === 13 || code === 23) {
-        if (activeEl && container.contains(activeEl)) {
-          if (activeEl.tagName === 'BUTTON' || activeEl.tagName === 'A') {
-            if (code === 23) {
-              e.preventDefault();
-              activeEl.click();
-            }
-            return;
-          }
-          if (activeEl.tagName === 'INPUT') {
-            const inputEl = activeEl as HTMLInputElement;
-            if (inputEl === usernameInputRef.current) {
-              const trimmed = inputEl.value.trim().toLowerCase();
-              if (trimmed === BOOTSTRAPPED_ADMIN_EMAIL || loginPasswordInputRef.current?.value) {
-                e.preventDefault();
-                loginFormRef.current?.requestSubmit();
-              } else {
-                e.preventDefault();
-                loginPasswordInputRef.current?.focus({ preventScroll: true });
-              }
-            } else if (inputEl === firstNameInputRef.current) {
-              e.preventDefault();
-              lastNameInputRef.current?.focus({ preventScroll: true });
-            } else if (inputEl === lastNameInputRef.current) {
-              e.preventDefault();
-              regPasswordInputRef.current?.focus({ preventScroll: true });
-            } else if (inputEl === regPasswordInputRef.current) {
-              if (!confirmPasswordInputRef.current?.value) {
-                e.preventDefault();
-                confirmPasswordInputRef.current?.focus({ preventScroll: true });
-              }
-            } else if (
-              inputEl === loginPasswordInputRef.current ||
-              inputEl === confirmPasswordInputRef.current
-            ) {
-              e.preventDefault();
-              if (mode === 'login') loginFormRef.current?.requestSubmit();
-              else registerFormRef.current?.requestSubmit();
-            }
-          }
+      const inputEl = activeEl as HTMLInputElement;
+      if (inputEl === usernameInputRef.current) {
+        const trimmed = inputEl.value.trim().toLowerCase();
+        if (trimmed === BOOTSTRAPPED_ADMIN_EMAIL || loginPasswordInputRef.current?.value) {
+          e.preventDefault();
+          loginFormRef.current?.requestSubmit();
         } else {
           e.preventDefault();
-          focusPrimaryInput(mode);
+          loginPasswordInputRef.current?.focus({ preventScroll: true });
         }
-        return;
-      }
-
-      if (!direction) return;
-
-      const focusables = Array.from(
-        container.querySelectorAll<HTMLElement>('[data-tv-focusable="true"]')
-      ).filter(isElementVisible);
-
-      if (focusables.length === 0) return;
-
-      if (!activeEl || !container.contains(activeEl) || !focusables.includes(activeEl)) {
+      } else if (inputEl === firstNameInputRef.current) {
         e.preventDefault();
-        focusPrimaryInput(mode);
-        return;
-      }
-
-      // Allow left/right caret movement inside a text input when not at start/end edges
-      if (activeEl.tagName === 'INPUT' && (direction === 'left' || direction === 'right')) {
-        const input = activeEl as HTMLInputElement;
-        const valLen = input.value.length;
-        const selStart = input.selectionStart ?? 0;
-        const selEnd = input.selectionEnd ?? valLen;
-        if (direction === 'left' && valLen > 0 && selStart > 0) {
-          return;
-        }
-        if (direction === 'right' && valLen > 0 && selEnd < valLen) {
-          return;
-        }
-      }
-
-      const nextTarget = findNextSpatialTarget(activeEl, focusables, direction);
-      if (nextTarget) {
+        lastNameInputRef.current?.focus({ preventScroll: true });
+      } else if (inputEl === lastNameInputRef.current) {
         e.preventDefault();
-        nextTarget.focus({ preventScroll: true });
+        regPasswordInputRef.current?.focus({ preventScroll: true });
+      } else if (inputEl === regPasswordInputRef.current) {
+        if (!confirmPasswordInputRef.current?.value) {
+          e.preventDefault();
+          confirmPasswordInputRef.current?.focus({ preventScroll: true });
+        }
+      } else if (
+        inputEl === loginPasswordInputRef.current ||
+        inputEl === confirmPasswordInputRef.current
+      ) {
+        e.preventDefault();
+        if (mode === 'login') loginFormRef.current?.requestSubmit();
+        else registerFormRef.current?.requestSubmit();
       }
     };
 
-    window.addEventListener('keydown', onRemoteKeyDown);
-    return () => window.removeEventListener('keydown', onRemoteKeyDown);
-  }, [mode, focusPrimaryInput]);
+    window.addEventListener('keydown', onEnterProgress);
+    return () => window.removeEventListener('keydown', onEnterProgress);
+  }, [mode]);
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
@@ -733,6 +608,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
                       id="tv-username"
                       type="text"
                       autoFocus
+                      data-tv-autofocus="true"
                       data-tv-focusable="true"
                       autoComplete="username"
                       value={username}
@@ -798,6 +674,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
                         id="tv-firstname"
                         type="text"
                         autoFocus
+                        data-tv-autofocus="true"
                         data-tv-focusable="true"
                         autoComplete="given-name"
                         value={firstName}

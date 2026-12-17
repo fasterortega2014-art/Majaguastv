@@ -36,7 +36,7 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({
           onSelect(channel);
         }
       }}
-      className={`tv-focus group relative rounded-xl overflow-hidden bg-[#0E1C17]/88 backdrop-blur-sm border transition-all duration-150 cursor-pointer text-left shadow-lg shadow-black/25 ${
+      className={`tv-focus group relative rounded-xl overflow-hidden bg-[#0E1C17]/88 backdrop-blur-sm border transition-all duration-150 cursor-pointer text-left shadow-lg shadow-black/25 focus:ring-4 focus:ring-emerald-400 focus:scale-105 ${
         isSelected
           ? 'border-[#85E62E] ring-1 ring-[#85E62E]/50'
           : 'border-amber-200/12 hover:border-amber-300/40 hover:-translate-y-0.5'
@@ -84,6 +84,11 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({
             onClick={(e) => {
               e.stopPropagation();
               onToggleFavorite(channel);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.stopPropagation();
+              }
             }}
             aria-label={isFavorite ? `Quitar ${channel.name} de favoritos` : `Agregar ${channel.name} a favoritos`}
             className="tv-focus w-8 h-8 rounded-lg bg-[#07110E]/70 hover:bg-[#07110E]/90 flex items-center justify-center text-slate-200 transition-colors cursor-pointer"
