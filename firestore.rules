@@ -239,6 +239,37 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCommunityEvent(data) {
+      return data.keys().hasAll([
+          'title', 'community', 'category', 'description', 'streamUrl',
+          'platform', 'coverUrl', 'eventDate', 'status', 'isActive',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'community', 'category', 'description', 'streamUrl',
+          'platform', 'coverUrl', 'eventDate', 'status', 'isActive',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 90
+        && data.community is string && data.community.size() >= 1 && data.community.size() <= 64
+        && data.category in [
+          'Deportes', 'Fiestas Patronales', 'Toros Coleados',
+          'Comunidad', 'Musica en Vivo', 'Escolar'
+        ]
+        && data.description is string && data.description.size() <= 260
+        && data.streamUrl is string && data.streamUrl.size() >= 8 && data.streamUrl.size() <= 512
+        && data.streamUrl.matches('^https?://.+')
+        && data.platform in ['youtube', 'facebook', 'tiktok', 'direct']
+        && data.coverUrl is string && data.coverUrl.size() <= 512
+        && (data.coverUrl == '' || data.coverUrl.matches('^(/|https?://).+'))
+        && data.eventDate is string && data.eventDate.size() <= 40
+        && data.status in ['live', 'upcoming', 'replay']
+        && data.isActive is bool
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Collection: /admins/{adminId}
     // ---------------------------------------------------------
@@ -389,6 +420,40 @@ service cloud.firestore {
         && isAdmin();
 
       allow delete: if isVerifiedUser() && isValidId(radioId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /events/{eventId} (Community Live Events)
+    // ---------------------------------------------------------
+    match /events/{eventId} {
+      allow get: if isSignedIn()
+        && isValidId(eventId)
+        && (existing().isActive == true || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().isActive == true || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(eventId)
+        && isValidCommunityEvent(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(eventId)
+        && isValidCommunityEvent(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'community', 'category', 'description', 'streamUrl',
+          'platform', 'coverUrl', 'eventDate', 'status', 'isActive', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(eventId) && isAdmin();
     }
 
     // ---------------------------------------------------------

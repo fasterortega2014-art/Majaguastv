@@ -10,6 +10,7 @@ import {
   recordWatchHistory,
   subscribeBroadcasts,
   subscribeChannels,
+  subscribeCommunityEvents,
   subscribeMovies,
   subscribeRadios,
   subscribeSubscriberForUid,
@@ -27,6 +28,7 @@ import {
 import type {
   BroadcastMessage,
   Channel,
+  CommunityEvent,
   Movie,
   RadioStation,
   Subscriber,
@@ -52,6 +54,7 @@ function SmartTVRoot() {
   const [radios, setRadios] = useState<RadioStation[]>(DEFAULT_RADIO_STATIONS);
   const [usingFirestoreRadios, setUsingFirestoreRadios] = useState(false);
   const [broadcasts, setBroadcasts] = useState<BroadcastMessage[]>([]);
+  const [events, setEvents] = useState<CommunityEvent[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readLocalFavorites());
   const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>(() => readLocalHistory());
 
@@ -243,6 +246,26 @@ function SmartTVRoot() {
       () => {
         setRadios(DEFAULT_RADIO_STATIONS);
         setUsingFirestoreRadios(false);
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, firebaseUser?.uid, session?.isAdmin, isApprovedViewer]);
+
+  // Subscribe to Firestore live community events (YouTube, Facebook, TikTok, HLS)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !session || !isApprovedViewer) {
+      setEvents([]);
+      return;
+    }
+
+    const unsubscribe = subscribeCommunityEvents(
+      session.isAdmin,
+      (remoteEvents) => {
+        setEvents(remoteEvents);
+      },
+      () => {
+        setEvents([]);
       }
     );
 
@@ -450,6 +473,7 @@ function SmartTVRoot() {
       radios={radios}
       usingFirestoreRadios={usingFirestoreRadios}
       broadcasts={broadcasts}
+      events={events}
       favoriteIds={favoriteIds}
       watchHistory={watchHistory}
       onToggleFavorite={handleToggleFavorite}

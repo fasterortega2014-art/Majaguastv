@@ -25,6 +25,7 @@ import {
   SCHEMA_LIMITS,
   BROADCAST_LIMITS,
   RADIO_LIMITS,
+  EVENT_LIMITS,
   type Channel,
   type Movie,
   type MovieGenre,
@@ -41,7 +42,12 @@ import {
   type BroadcastScheduleMode,
   type RadioGenre,
   type RadioStation,
+  type CommunityEvent,
+  type EventCategory,
+  type EventPlatform,
+  type EventStatus,
 } from '../types/tv';
+import { detectEventPlatform } from './liveEmbeds';
 
 const LOCAL_FAVS_KEY = 'majaguas_tv_favorites_v1';
 const LOCAL_HISTORY_KEY = 'majaguas_tv_history_v1';
@@ -1068,6 +1074,158 @@ export async function removeRadioStation(radioId: string): Promise<void> {
   const path = `radios/${radioId}`;
   try {
     await deleteDoc(doc(db, 'radios', radioId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ------------------------------------------------------------------
+// Community Live Events (/events/{eventId}) — YouTube / Facebook / TikTok / HLS
+// ------------------------------------------------------------------
+export interface CommunityEventInput {
+  title: string;
+  community: string;
+  category: EventCategory;
+  description: string;
+  streamUrl: string;
+  coverUrl: string;
+  eventDate: string;
+  status: EventStatus;
+  isActive: boolean;
+}
+
+function normalizeCommunityEventPayload(input: CommunityEventInput) {
+  const safeTitle = input.title.trim().slice(0, EVENT_LIMITS.TITLE_MAX);
+  const safeCommunity =
+    input.community.trim().slice(0, EVENT_LIMITS.COMMUNITY_MAX) || 'Las Majaguas';
+  const safeDesc = input.description.trim().slice(0, EVENT_LIMITS.DESCRIPTION_MAX);
+  const safeUrl = input.streamUrl.trim().slice(0, EVENT_LIMITS.URL_MAX);
+  const rawCover = input.coverUrl.trim().slice(0, EVENT_LIMITS.URL_MAX);
+  const safeCover = rawCover === '' || /^(\/|https?:\/\/).+/.test(rawCover) ? rawCover : '';
+  const safeDate = input.eventDate.trim().slice(0, EVENT_LIMITS.DATE_MAX);
+
+  if (!safeTitle) {
+    throw new Error('Escribe el título del evento comunitario.');
+  }
+  if (!/^https?:\/\/.+/.test(safeUrl) || safeUrl.length < 8) {
+    throw new Error('Pega un enlace válido de YouTube, Facebook, TikTok o transmisión .m3u8.');
+  }
+
+  const platform: EventPlatform = detectEventPlatform(safeUrl);
+
+  return {
+    title: safeTitle,
+    community: safeCommunity,
+    category: input.category,
+    description: safeDesc,
+    streamUrl: safeUrl,
+    platform,
+    coverUrl: safeCover,
+    eventDate: safeDate,
+    status: input.status,
+    isActive: Boolean(input.isActive),
+  };
+}
+
+const EVENT_STATUS_RANK: Record<EventStatus, number> = {
+  live: 0,
+  upcoming: 1,
+  replay: 2,
+};
+
+export function subscribeCommunityEvents(
+  isAdminView: boolean,
+  onData: (events: CommunityEvent[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'events';
+  const q = isAdminView
+    ? query(collection(db, path), limit(40))
+    : query(collection(db, path), where('isActive', '==', true), limit(30));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: CommunityEvent[] = snapshot.docs
+        .map((d) => {
+          const data = d.data();
+          const updatedAtVal = data.updatedAt as { toMillis?: () => number } | null | undefined;
+          const updatedAtMs =
+            typeof updatedAtVal?.toMillis === 'function' ? updatedAtVal.toMillis() : Date.now();
+          return {
+            id: d.id,
+            title: String(data.title || ''),
+            community: String(data.community || 'Las Majaguas'),
+            category: (data.category as EventCategory) || 'Comunidad',
+            description: String(data.description || ''),
+            streamUrl: String(data.streamUrl || ''),
+            platform: (data.platform as EventPlatform) || 'direct',
+            coverUrl: String(data.coverUrl || ''),
+            eventDate: String(data.eventDate || ''),
+            status: (data.status as EventStatus) || 'live',
+            isActive: Boolean(data.isActive),
+            createdBy: String(data.createdBy || ''),
+            updatedAtMs,
+          };
+        })
+        .sort((a, b) => {
+          const statusDiff = EVENT_STATUS_RANK[a.status] - EVENT_STATUS_RANK[b.status];
+          if (statusDiff !== 0) return statusDiff;
+          return b.updatedAtMs - a.updatedAtMs;
+        });
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function createCommunityEvent(input: CommunityEventInput): Promise<string> {
+  const adminUid = auth.currentUser?.uid;
+  if (!adminUid) {
+    throw new Error('Debes iniciar sesión como administrador.');
+  }
+  const id = sanitizeId(`evt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `events/${id}`;
+  const payload = normalizeCommunityEventPayload(input);
+  try {
+    await setDoc(doc(db, 'events', id), {
+      ...payload,
+      createdBy: adminUid.slice(0, 128),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCommunityEvent(
+  eventId: string,
+  input: CommunityEventInput
+): Promise<void> {
+  const path = `events/${eventId}`;
+  const payload = normalizeCommunityEventPayload(input);
+  try {
+    await updateDoc(doc(db, 'events', eventId), {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeCommunityEvent(eventId: string): Promise<void> {
+  const path = `events/${eventId}`;
+  try {
+    await deleteDoc(doc(db, 'events', eventId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

@@ -19,6 +19,7 @@ import {
   RefreshCw,
   Megaphone,
   Radio,
+  Video,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -28,6 +29,7 @@ import {
   type BroadcastMessage,
   type Channel,
   type ChannelCategory,
+  type CommunityEvent,
   type Movie,
   type MovieGenre,
   type PlanTier,
@@ -38,6 +40,7 @@ import {
 } from '../types/tv';
 import { BroadcastAdminTab } from './BroadcastAdminTab';
 import { RadioAdminTab } from './RadioAdminTab';
+import { EventsAdminTab } from './EventsAdminTab';
 import {
   listSubscribersAdmin,
   createSubscriberRecord,
@@ -73,9 +76,10 @@ interface AdminPanelProps {
   radios: RadioStation[];
   usingFirestoreRadios: boolean;
   broadcasts: BroadcastMessage[];
+  events: CommunityEvent[];
 }
 
-type AdminTab = 'subscribers' | 'channels' | 'movies' | 'radios' | 'broadcasts' | 'setup';
+type AdminTab = 'subscribers' | 'channels' | 'events' | 'movies' | 'radios' | 'broadcasts' | 'setup';
 
 const ARTWORK_PRESETS = [
   { label: 'Horizonte del Llano (Predeterminado)', value: '' },
@@ -96,6 +100,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   radios,
   usingFirestoreRadios,
   broadcasts,
+  events,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('subscribers');
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
@@ -900,6 +905,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('events')}
+          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'events'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Video className="w-4 h-4" />
+          Eventos en Vivo
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('movies')}
           className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'movies'
@@ -1447,6 +1464,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         <BroadcastAdminTab broadcasts={broadcasts} onBanner={setBanner} />
       )}
 
+      {/* TAB 4C: COMMUNITY LIVE EVENTS (YOUTUBE, FACEBOOK, TIKTOK, HLS) */}
+      {activeTab === 'events' && (
+        <EventsAdminTab events={events} onBanner={setBanner} />
+      )}
+
       {/* TAB 5: SETUP INSTRUCTIONS FOR ISP OWNER */}
       {activeTab === 'setup' && (
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1690,14 +1712,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-300">
-                  URL del Stream (HLS .m3u8 o .mp4)
+                  URL del Stream (HLS .m3u8, .mp4, YouTube Live, Facebook Live o TikTok)
                 </label>
                 <input
                   required
                   type="url"
                   value={chStreamUrl}
                   onChange={(e) => setChStreamUrl(e.target.value)}
-                  placeholder="https://servidor-iptv.majaguas.net16/live/canal1/index.m3u8"
+                  placeholder="https://youtube.com/live/... o https://servidor/canal/index.m3u8"
                   className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
                 />
               </div>

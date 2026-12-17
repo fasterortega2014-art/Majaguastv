@@ -215,6 +215,66 @@ export const RADIO_LIMITS = {
   URL_MAX: 512,
 } as const;
 
+export type EventCategory =
+  | 'Deportes'
+  | 'Fiestas Patronales'
+  | 'Toros Coleados'
+  | 'Comunidad'
+  | 'Musica en Vivo'
+  | 'Escolar';
+
+export type EventPlatform = 'youtube' | 'facebook' | 'tiktok' | 'direct';
+export type EventStatus = 'live' | 'upcoming' | 'replay';
+
+export const EVENT_CATEGORIES: EventCategory[] = [
+  'Deportes',
+  'Fiestas Patronales',
+  'Toros Coleados',
+  'Comunidad',
+  'Musica en Vivo',
+  'Escolar',
+];
+
+export const MAJAGUAS_COMMUNITIES: string[] = [
+  'Las Majaguas',
+  'Central Las Majaguas',
+  'La Esperanza',
+  'Tocuyano',
+  'Santa Fe',
+  'Apiza',
+  'Masato',
+  'Algarrobito',
+  'Quebrada Honda',
+  'Agua Blanca',
+  'San Rafael de Onoto',
+  'Acarigua / Araure',
+  'Guanare',
+];
+
+export interface CommunityEvent {
+  id: string;
+  title: string;
+  community: string;
+  category: EventCategory;
+  description: string;
+  streamUrl: string;
+  platform: EventPlatform;
+  coverUrl: string;
+  eventDate: string;
+  status: EventStatus;
+  isActive: boolean;
+  createdBy: string;
+  updatedAtMs: number;
+}
+
+export const EVENT_LIMITS = {
+  TITLE_MAX: 90,
+  COMMUNITY_MAX: 64,
+  DESCRIPTION_MAX: 260,
+  DATE_MAX: 40,
+  URL_MAX: 512,
+} as const;
+
 export interface WatchHistoryItem {
   channelId: string;
   channelName: string;

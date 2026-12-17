@@ -21,6 +21,7 @@ import {
   type BroadcastMessage,
   type Channel,
   type ChannelCategory,
+  type CommunityEvent,
   type Movie,
   type MovieGenre,
   type RadioStation,
@@ -34,11 +35,12 @@ import { ChannelCard } from './ChannelCard';
 import { ChannelCoverArtwork } from './ChannelCoverArtwork';
 import { AdminPanel } from './AdminPanel';
 import { RadioSection } from './RadioSection';
+import { CommunityEventsSection } from './CommunityEventsSection';
 import { LiveBroadcastOverlay } from './LiveBroadcastOverlay';
 import { PWAInstallButton } from './PWAInstallButton';
 import { focusFirstInteractiveElement } from '../hooks/useGlobalSpatialNavigation';
 
-type NavSection = 'live' | 'movies' | 'radio' | 'epg' | 'favorites' | 'account' | 'admin';
+type NavSection = 'live' | 'events' | 'movies' | 'radio' | 'epg' | 'favorites' | 'account' | 'admin';
 
 interface SmartTVAppProps {
   session: ViewerSession;
@@ -49,6 +51,7 @@ interface SmartTVAppProps {
   radios: RadioStation[];
   usingFirestoreRadios: boolean;
   broadcasts: BroadcastMessage[];
+  events: CommunityEvent[];
   favoriteIds: string[];
   watchHistory: WatchHistoryItem[];
   onToggleFavorite: (channel: Channel) => void;
@@ -85,6 +88,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   radios,
   usingFirestoreRadios,
   broadcasts,
+  events,
   favoriteIds,
   watchHistory,
   onToggleFavorite,
@@ -130,6 +134,16 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const playableRadios = useMemo(
     () => radios.filter((r) => r.isActive || session.isAdmin),
     [radios, session.isAdmin]
+  );
+
+  const playableEvents = useMemo(
+    () => events.filter((e) => e.isActive || session.isAdmin),
+    [events, session.isAdmin]
+  );
+
+  const hasLiveCommunityEvent = useMemo(
+    () => playableEvents.some((e) => e.isActive && e.status === 'live'),
+    [playableEvents]
   );
 
   const activeMovie = useMemo(
@@ -507,6 +521,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const navItems: { id: NavSection; label: string }[] = session.isAdmin
     ? [
         { id: 'live', label: 'En Vivo' },
+        { id: 'events', label: 'Eventos' },
         { id: 'movies', label: 'Películas' },
         { id: 'radio', label: 'Radio FM' },
         { id: 'epg', label: 'Guía EPG' },
@@ -514,6 +529,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
       ]
     : [
         { id: 'live', label: 'En Vivo' },
+        { id: 'events', label: 'Eventos' },
         { id: 'movies', label: 'Películas' },
         { id: 'radio', label: 'Radio FM' },
         { id: 'epg', label: 'Guía EPG' },
@@ -631,10 +647,13 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                     setSection(item.id);
                     setChannelDrawerOpen(false);
                   }}
-                  className={`tv-focus relative py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer rounded px-1.5 ${
+                  className={`tv-focus relative py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer rounded px-1.5 inline-flex items-center gap-1.5 ${
                     active ? 'text-white' : 'text-slate-300/85 hover:text-amber-200'
                   }`}
                 >
+                  {item.id === 'events' && hasLiveCommunityEvent && (
+                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
+                  )}
                   {item.label}
                   {active && (
                     <span className="absolute inset-x-1.5 -bottom-[14px] h-0.5 bg-gradient-to-r from-[#85E62E] to-amber-300" />
@@ -1340,6 +1359,9 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
           {/* VIEW 4B: PORTUGUESA & LLANERA FM RADIO */}
           {section === 'radio' && <RadioSection stations={playableRadios} />}
 
+          {/* VIEW 4C: COMMUNITY LIVE EVENTS (YOUTUBE, FACEBOOK, TIKTOK, HLS) */}
+          {section === 'events' && <CommunityEventsSection events={playableEvents} />}
+
           {/* VIEW 5: ISP ADMIN CONSOLE */}
           {section === 'admin' && session.isAdmin && (
             <AdminPanel
@@ -1350,6 +1372,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               radios={radios}
               usingFirestoreRadios={usingFirestoreRadios}
               broadcasts={broadcasts}
+              events={events}
             />
           )}
         </main>

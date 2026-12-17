@@ -494,12 +494,97 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CommunityEvent": {
+      "title": "Community Live Event",
+      "description": "Live or upcoming local community event (sports games, patron saint festivals, toros coleados, church/community gatherings) streamed via YouTube Live, Facebook Live, TikTok, or direct HLS.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90
+        },
+        "community": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Deportes",
+            "Fiestas Patronales",
+            "Toros Coleados",
+            "Comunidad",
+            "Musica en Vivo",
+            "Escolar"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 260
+        },
+        "streamUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 512,
+          "pattern": "^https?://.+"
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["youtube", "facebook", "tiktok", "direct"]
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "eventDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["live", "upcoming", "replay"]
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "community",
+        "category",
+        "description",
+        "streamUrl",
+        "platform",
+        "coverUrl",
+        "eventDate",
+        "status",
+        "isActive",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/Admin" },
-      "description": "ISP administrators authorized to manage channels, movies, broadcasts, radios, and subscribers."
+      "description": "ISP administrators authorized to manage channels, movies, broadcasts, radios, community events, and subscribers."
     },
     "/channels/{channelId}": {
       "schema": { "$ref": "#/entities/Channel" },
@@ -516,6 +601,10 @@
     "/radios/{radioId}": {
       "schema": { "$ref": "#/entities/RadioStation" },
       "description": "Live local Portuguesa FM and Venezuelan Llanera music radio stations."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/CommunityEvent" },
+      "description": "Live community events from Las Majaguas and Portuguesa towns streamed via YouTube, Facebook, TikTok, or direct HLS."
     },
     "/subscribers/{subscriberId}": {
       "schema": { "$ref": "#/entities/Subscriber" },

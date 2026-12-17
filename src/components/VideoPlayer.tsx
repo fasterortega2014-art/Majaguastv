@@ -18,6 +18,8 @@ import {
 import type { Channel, PlanTier } from '../types/tv';
 import { PLAN_RANK } from '../types/tv';
 import { BRAND_LOGO_PATH, getChannelLlaneroScene } from '../lib/defaultChannels';
+import { isSocialLiveUrl } from '../lib/liveEmbeds';
+import { SocialLiveStage } from './SocialLiveStage';
 
 interface VideoPlayerProps {
   channel: Channel | null;
@@ -58,17 +60,24 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const isLocked = channel ? PLAN_RANK[viewerPlan] < PLAN_RANK[channel.minPlan] : false;
+  const isSocialChannel = channel ? isSocialLiveUrl(channel.streamUrl) : false;
 
-  // Attach HLS.js or native video stream
+  // Attach HLS.js or native video stream (skipped when channel uses YouTube / Facebook / TikTok embed)
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !channel || isLocked) {
+    if (!channel || isLocked || isSocialChannel) {
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
+      if (isSocialChannel && !isLocked) {
+        setStreamState('playing');
+        setIsPlaying(true);
+        setAutoplayMuted(false);
+      }
       return;
     }
+    if (!video) return;
 
     setStreamState('loading');
     setErrorReason('');
@@ -159,7 +168,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
 
     return cleanup;
-  }, [channel?.id, channel?.streamUrl, isLocked, reloadNonce]);
+  }, [channel?.id, channel?.streamUrl, isLocked, isSocialChannel, reloadNonce]);
 
   // Automatically unmute on first TV remote keypress or click if browser policy started muted
   useEffect(() => {
@@ -265,21 +274,31 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           : 'aspect-video rounded-2xl border border-amber-200/20 shadow-[0_20px_60px_rgba(0,0,0,0.6)]'
       }`}
     >
-      {/* Underlying live video element filling 100% of the Smart TV stage */}
-      {!isLocked && (
-        <video
-          ref={videoRef}
-          playsInline
-          onPlaying={() => {
-            setIsPlaying(true);
-            setStreamState('playing');
-          }}
-          className="w-full h-full object-contain bg-black"
+      {/* Underlying live video element OR social live embed (YouTube / Facebook / TikTok) */}
+      {!isLocked && isSocialChannel ? (
+        <SocialLiveStage
+          streamUrl={channel.streamUrl}
+          title={channel.name}
+          subtitle={channel.currentProgram}
+          coverUrl={channel.artworkUrl || getChannelLlaneroScene(channel).src}
+          className="w-full h-full"
         />
+      ) : (
+        !isLocked && (
+          <video
+            ref={videoRef}
+            playsInline
+            onPlaying={() => {
+              setIsPlaying(true);
+              setStreamState('playing');
+            }}
+            className="w-full h-full object-contain bg-black"
+          />
+        )
       )}
 
       {/* Varied Las Majaguas & Llanero channel artwork backdrop shown while loading, locked, or offline */}
-      {(isLocked || streamState !== 'playing') && (() => {
+      {(isLocked || (!isSocialChannel && streamState !== 'playing')) && (() => {
         const scene = getChannelLlaneroScene(channel);
         return (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#07110E]">
