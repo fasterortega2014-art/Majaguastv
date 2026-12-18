@@ -1,18 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import {
-  Play,
-  Pause,
   Maximize,
   Minimize,
   Star,
-  ChevronUp,
-  ChevronDown,
   RefreshCw,
   Tv,
   Lock,
   Radio,
-  ListVideo,
   Volume2,
   Gauge,
 } from 'lucide-react';
@@ -48,10 +43,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   viewerPlan,
   isFavorite,
   onToggleFavorite,
-  onPrevChannel,
-  onNextChannel,
   onOpenGuide,
-  onOpenChannelList,
   controlsVisible = true,
   onUserActivity,
   edgeToEdge = false,
@@ -415,41 +407,42 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         );
       })()}
 
-      {/* Broadcast OSD & Controls Overlay (Auto-hides cleanly after 4s inactivity; zero volume slider) */}
+      {/* Streamlined Broadcast OSD & Action Bar (Auto-hides cleanly after 4s inactivity) */}
       <div
         aria-hidden={!showBar}
-        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/70 to-transparent pt-20 pb-6 px-6 md:px-10 transition-all duration-300 ${
+        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/72 to-transparent pt-20 pb-6 px-6 md:px-10 transition-all duration-300 ${
           showBar
             ? 'opacity-100 translate-y-0 pointer-events-auto'
             : 'opacity-0 translate-y-4 pointer-events-none'
         }`}
       >
-        <div className="max-w-[1440px] mx-auto flex flex-col gap-4">
-          {/* Channel & EPG Metadata Row */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-2.5 text-xs text-slate-300">
-                <span className="font-mono tabular-nums font-semibold text-[#85E62E]">
-                  CH {String(channel.number).padStart(3, '0')}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{channel.category}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono">{channel.quality}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">{channel.programSchedule}</span>
-              </div>
-              <h2 className="font-display text-2xl md:text-3xl font-bold text-white truncate">
-                {channel.name}
-              </h2>
-              <p className="text-sm text-slate-200 truncate">
-                Ahora: <span className="font-medium text-white">{channel.currentProgram}</span>
-                {channel.nextProgram && (
-                  <span className="text-slate-400"> · A continuación: {channel.nextProgram}</span>
-                )}
-              </p>
+        <div className="max-w-[1440px] mx-auto flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          {/* Left: Channel & Live Program Info */}
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2.5 text-xs text-slate-300">
+              <span className="font-mono tabular-nums font-semibold text-[#85E62E]">
+                CH {String(channel.number).padStart(3, '0')}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{channel.category}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono">{channel.quality}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">{channel.programSchedule}</span>
             </div>
+            <h2 className="font-display text-2xl md:text-3xl font-bold text-white truncate">
+              {channel.name}
+            </h2>
+            <p className="text-sm text-slate-200 truncate">
+              Ahora: <span className="font-medium text-white">{channel.currentProgram}</span>
+              {channel.nextProgram && (
+                <span className="text-slate-400"> · A continuación: {channel.nextProgram}</span>
+              )}
+            </p>
+          </div>
 
+          {/* Right: Clean Compact Action Controls (Quality/Eco, Save Favorite, EPG Guide, Fullscreen) */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {autoplayMuted && streamState === 'playing' && !isLocked && (
               <button
                 type="button"
@@ -457,151 +450,73 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   e.stopPropagation();
                   unmuteManually();
                 }}
-                className="tv-focus self-start sm:self-end inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#071104] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                className="tv-focus h-10 inline-flex items-center gap-2 px-3.5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#071104] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Volume2 className="w-4 h-4" />
                 Activar audio
               </button>
             )}
-          </div>
 
-          {/* Clean Smart TV Control Bar (no on-screen volume slider; TV remote controls physical volume) */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/15">
-            <div className="flex items-center gap-2">
+            {!isLocked && !isSocialChannel && (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  togglePlay();
+                  setQualityMode(cycleQualityMode(qualityMode));
+                  onUserActivity?.();
                 }}
-                disabled={isLocked}
-                aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-                className="tv-focus w-10 h-10 rounded-lg bg-white/12 hover:bg-white/22 disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer"
-              >
-                {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onPrevChannel();
-                }}
-                aria-label="Canal anterior"
-                className="tv-focus h-10 px-3.5 rounded-lg bg-white/12 hover:bg-white/22 text-white text-xs font-mono font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <ChevronDown className="w-4 h-4" />
-                CH-
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onNextChannel();
-                }}
-                aria-label="Canal siguiente"
-                className="tv-focus h-10 px-3.5 rounded-lg bg-white/12 hover:bg-white/22 text-white text-xs font-mono font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                CH+
-                <ChevronUp className="w-4 h-4" />
-              </button>
-
-              {onOpenChannelList && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenChannelList();
-                  }}
-                  className="tv-focus h-10 px-3.5 rounded-lg bg-[#6BBF1A]/20 hover:bg-[#6BBF1A]/32 border border-[#85E62E]/40 text-[#B7F86E] text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <ListVideo className="w-4 h-4" />
-                  Canales
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              {!isLocked && !isSocialChannel && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setQualityMode(cycleQualityMode(qualityMode));
-                    onUserActivity?.();
-                  }}
-                  title={`Modo de consumo: ${QUALITY_PROFILES[qualityMode].label} (${QUALITY_PROFILES[qualityMode].approxUsage})`}
-                  aria-label="Cambiar modo de calidad y ahorro de datos"
-                  className={`tv-focus h-10 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                    qualityMode === 'eco'
-                      ? 'bg-[#6BBF1A]/20 border-[#6BBF1A] text-[#85E62E]'
-                      : 'bg-white/12 border-transparent text-white hover:bg-white/22'
-                  }`}
-                >
-                  <Gauge className="w-4 h-4" />
-                  <span>{QUALITY_PROFILES[qualityMode].shortLabel}</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleFavorite(channel);
-                }}
-                aria-label={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
-                className={`tv-focus h-10 px-3.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                  isFavorite
-                    ? 'bg-[#6BBF1A]/20 border-[#6BBF1A] text-[#85E62E]'
-                    : 'bg-white/12 border-transparent text-white hover:bg-white/22'
+                title={`Modo de consumo: ${QUALITY_PROFILES[qualityMode].label} (${QUALITY_PROFILES[qualityMode].approxUsage})`}
+                aria-label="Cambiar modo de calidad y ahorro de datos"
+                className={`tv-focus h-10 px-3.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer backdrop-blur-md ${
+                  qualityMode === 'eco'
+                    ? 'bg-[#6BBF1A]/22 border-[#6BBF1A] text-[#85E62E]'
+                    : 'bg-white/12 border-white/10 text-white hover:bg-white/22'
                 }`}
               >
-                <Star className={`w-4 h-4 ${isFavorite ? 'fill-[#85E62E]' : ''}`} />
-                <span className="hidden md:inline">{isFavorite ? 'Favorito' : 'Guardar'}</span>
+                <Gauge className="w-4 h-4" />
+                <span>{QUALITY_PROFILES[qualityMode].shortLabel}</span>
               </button>
+            )}
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenGuide();
-                }}
-                className="tv-focus h-10 px-3.5 rounded-lg bg-white/12 hover:bg-white/22 text-white text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
-              >
-                Guía EPG
-              </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleFavorite(channel);
+              }}
+              aria-label={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
+              className={`tv-focus h-10 px-3.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer backdrop-blur-md ${
+                isFavorite
+                  ? 'bg-[#6BBF1A]/22 border-[#6BBF1A] text-[#85E62E]'
+                  : 'bg-white/12 border-white/10 text-white hover:bg-white/22'
+              }`}
+            >
+              <Star className={`w-4 h-4 ${isFavorite ? 'fill-[#85E62E]' : ''}`} />
+              <span>{isFavorite ? 'Favorito' : 'Guardar'}</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleFullscreen();
-                }}
-                aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
-                className="tv-focus w-10 h-10 rounded-lg bg-white/12 hover:bg-white/22 text-white flex items-center justify-center transition-colors cursor-pointer"
-              >
-                {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenGuide();
+              }}
+              className="tv-focus h-10 px-3.5 rounded-lg bg-white/12 hover:bg-white/22 border border-white/10 text-white text-xs font-medium transition-colors whitespace-nowrap cursor-pointer backdrop-blur-md"
+            >
+              Guía EPG
+            </button>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300/80">
-            <span>
-              <strong className="font-mono text-amber-200">↑ / ↓ / CH+ / CH-</strong> Cambiar canal
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              <strong className="font-mono text-amber-200">← / OK</strong> Lista rápida de canales
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              <strong className="font-mono text-amber-200">→ / Menú</strong> Mostrar controles
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              <strong className="font-mono text-amber-200">0–9</strong> Sintonizar directo
-            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleFullscreen();
+              }}
+              aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+              className="tv-focus w-10 h-10 rounded-lg bg-white/12 hover:bg-white/22 border border-white/10 text-white flex items-center justify-center transition-colors cursor-pointer backdrop-blur-md"
+            >
+              {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+            </button>
           </div>
         </div>
       </div>
