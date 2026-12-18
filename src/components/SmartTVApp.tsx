@@ -33,6 +33,9 @@ import {
   Palette,
   BookOpen,
   Users,
+  Video,
+  Radio,
+  UserCircle,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -74,6 +77,20 @@ declare global {
 }
 
 const DOUBLE_BACK_EXIT_WINDOW_MS = 2500;
+
+const NAV_SECTION_META: Record<
+  NavSection,
+  { Icon: React.ComponentType<{ className?: string }>; colorClass: string }
+> = {
+  live: { Icon: Tv, colorClass: 'text-[#85E62E]' },
+  events: { Icon: Video, colorClass: 'text-rose-400' },
+  movies: { Icon: Clapperboard, colorClass: 'text-violet-400' },
+  radio: { Icon: Radio, colorClass: 'text-amber-300' },
+  epg: { Icon: LayoutGrid, colorClass: 'text-sky-400' },
+  favorites: { Icon: Star, colorClass: 'text-yellow-300' },
+  account: { Icon: UserCircle, colorClass: 'text-emerald-300' },
+  admin: { Icon: ShieldCheck, colorClass: 'text-amber-300' },
+};
 
 const CHANNEL_CATEGORY_META: Record<
   'Todos' | ChannelCategory,
@@ -835,13 +852,14 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
             )}
           </button>
 
-          {/* Zone 2: Clean Single-Line Typography Nav Links */}
+          {/* Zone 2: Clean Single-Line Typography Nav Links with Pro Icons */}
           <nav
             aria-label="Navegación principal Smart TV"
-            className="flex items-center gap-5 md:gap-7 overflow-x-auto tv-scroll"
+            className="flex items-center gap-2 md:gap-4 overflow-x-auto tv-scroll py-2 px-2 -my-2"
           >
             {navItems.map((item) => {
               const active = section === item.id;
+              const { Icon, colorClass } = NAV_SECTION_META[item.id];
               return (
                 <button
                   key={item.id}
@@ -850,16 +868,23 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                     setSection(item.id);
                     setChannelDrawerOpen(false);
                   }}
-                  className={`tv-focus relative py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer rounded px-1.5 inline-flex items-center gap-1.5 ${
-                    active ? 'text-white' : 'text-slate-300/85 hover:text-amber-200'
+                  className={`tv-focus relative py-2 px-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer rounded-lg inline-flex items-center gap-2 ${
+                    active
+                      ? 'text-white font-semibold'
+                      : 'text-slate-300/90 hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 transition-colors ${
+                      active ? colorClass : `${colorClass} opacity-80`
+                    }`}
+                  />
+                  <span>{item.label}</span>
                   {item.id === 'events' && hasLiveCommunityEvent && (
                     <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
                   )}
-                  {item.label}
                   {active && (
-                    <span className="absolute inset-x-1.5 -bottom-[14px] h-0.5 bg-gradient-to-r from-[#85E62E] to-amber-300" />
+                    <span className="absolute inset-x-2.5 bottom-0 h-0.5 rounded-full bg-gradient-to-r from-[#85E62E] to-amber-300" />
                   )}
                 </button>
               );
