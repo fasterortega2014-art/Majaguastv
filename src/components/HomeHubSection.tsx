@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play,
   Tv,
@@ -13,6 +13,8 @@ import {
   Video,
   LayoutGrid,
   Film,
+  Snowflake,
+  MonitorPlay,
 } from 'lucide-react';
 import {
   PLAN_RANK,
@@ -24,9 +26,22 @@ import {
   type RadioStation,
   type WatchHistoryItem,
 } from '../types/tv';
-import { ARTWORK_ASSETS, getChannelLlaneroScene } from '../lib/defaultChannels';
+import { ARTWORK_ASSETS, resolveBundledAssetUrl } from '../lib/defaultChannels';
 import { useResolvedMediaUrl } from '../lib/mediaStorage';
 import { ChannelCoverArtwork } from './ChannelCoverArtwork';
+
+type HeroBackdropTheme = 'navidad' | 'remote';
+const HERO_THEME_STORAGE_KEY = 'majaguas_tv_hero_theme_v1';
+
+function readHeroTheme(): HeroBackdropTheme {
+  try {
+    const saved = localStorage.getItem(HERO_THEME_STORAGE_KEY);
+    if (saved === 'navidad' || saved === 'remote') return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'navidad';
+}
 
 interface HomeHubSectionProps {
   viewerName: string;
@@ -117,18 +132,25 @@ const ResolvedCoverImage: React.FC<{
   className?: string;
 }> = ({ src, fallback, alt, className = '' }) => {
   const { resolvedUrl } = useResolvedMediaUrl(src || '');
-  const [failed, setFailed] = useState(false);
-  const finalSrc = !failed && resolvedUrl ? resolvedUrl : fallback;
+  const [failedSrc, setFailedSrc] = useState<string>('');
+  const safeFallback = resolveBundledAssetUrl(fallback);
+  const candidate = resolvedUrl && resolvedUrl !== failedSrc ? resolvedUrl : safeFallback;
+
+  useEffect(() => {
+    setFailedSrc('');
+  }, [src]);
 
   return (
     <img
-      src={finalSrc}
+      src={candidate}
       alt={alt}
       loading="lazy"
       decoding="async"
       referrerPolicy="no-referrer"
       onError={() => {
-        if (!failed) setFailed(true);
+        if (candidate !== safeFallback) {
+          setFailedSrc(candidate);
+        }
       }}
       className={className}
     />
@@ -154,11 +176,21 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
   onOpenMovie,
   onOpenRadio,
 }) => {
+  const [heroTheme, setHeroTheme] = useState<HeroBackdropTheme>(() => readHeroTheme());
   const channelsRailRef = useRef<HTMLDivElement | null>(null);
   const companyRailRef = useRef<HTMLDivElement | null>(null);
   const eventsRailRef = useRef<HTMLDivElement | null>(null);
   const moviesRailRef = useRef<HTMLDivElement | null>(null);
   const radioRailRef = useRef<HTMLDivElement | null>(null);
+
+  const selectHeroTheme = (theme: HeroBackdropTheme) => {
+    setHeroTheme(theme);
+    try {
+      localStorage.setItem(HERO_THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const scrollRail = (ref: React.RefObject<HTMLDivElement | null>, direction: -1 | 1) => {
     const el = ref.current;
@@ -224,9 +256,10 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
     return [...local, ...others].slice(0, 14);
   }, [radios]);
 
-  const heroFallbackImage = heroChannel
-    ? getChannelLlaneroScene(heroChannel).src
-    : ARTWORK_ASSETS.centralAzucareroMajaguas;
+  const heroBackdropImage =
+    heroTheme === 'navidad'
+      ? ARTWORK_ASSETS.heroSmartTvNavidad
+      : ARTWORK_ASSETS.heroSmartTvRemote;
 
   const heroKicker = liveEvent
     ? `Evento en vivo · ${liveEvent.community}`
@@ -253,28 +286,54 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
         ? `${heroChannel.currentProgram}${heroChannel.nextProgram ? ` · A continuación: ${heroChannel.nextProgram}` : ''}`
         : 'Televisión en vivo, películas VOD, radio de Portuguesa y eventos de nuestra comunidad.';
 
-  const heroCoverSrc = liveEvent
-    ? liveEvent.coverUrl
-    : featuredCompanyVideo
-      ? featuredCompanyVideo.coverUrl
-      : heroFallbackImage;
-
   return (
     <div className="space-y-10 pb-8">
       {/* DOMINANT CINEMATIC HERO BANNER */}
-      <section className="relative rounded-2xl overflow-hidden border border-amber-200/18 bg-[#091510] min-h-[340px] sm:min-h-[400px] lg:min-h-[440px] flex items-end shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
-        <ResolvedCoverImage
-          src={heroCoverSrc}
-          fallback={heroFallbackImage}
-          alt={heroTitle}
-          className="absolute inset-0 w-full h-full object-cover object-center"
+      <section className="relative rounded-2xl overflow-hidden border border-amber-200/20 bg-[#091510] min-h-[360px] sm:min-h-[420px] lg:min-h-[460px] flex items-end shadow-[0_24px_60px_rgba(0,0,0,0.68)]">
+        <img
+          src={heroBackdropImage}
+          alt={
+            heroTheme === 'navidad'
+              ? 'Sala Smart TV de Navidad con control remoto — Majaguas.net16 TV'
+              : 'Control remoto Smart TV en sala moderna — Majaguas.net16 TV'
+          }
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-right sm:object-center transition-opacity duration-300"
         />
 
-        {/* Measured cinema scrims for WCAG AA legibility across all frames */}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#06100C]/96 via-[#07140F]/78 to-[#07140F]/20" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#06100C] via-[#06100C]/40 to-transparent" />
+        {/* Balanced left-weighted cinema scrim so the TV & hand holding remote shine cleanly on the right */}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#050E0A]/94 via-[#07140F]/65 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#050E0A]/92 via-[#06100C]/25 to-transparent" />
 
-        <div className="relative z-10 w-full p-6 sm:p-10 lg:p-12 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+        {/* Discreet Hero Theme Selector (Navidad / Control TV) */}
+        <div className="absolute top-4 right-4 sm:top-5 sm:right-5 z-20 flex items-center gap-1 p-1 rounded-xl bg-[#06110D]/78 backdrop-blur-xl border border-amber-200/20">
+          <button
+            type="button"
+            onClick={() => selectHeroTheme('navidad')}
+            className={`tv-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              heroTheme === 'navidad'
+                ? 'bg-gradient-to-r from-amber-400 to-amber-300 text-[#091105] font-semibold shadow-sm'
+                : 'text-slate-200 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Snowflake className="w-3.5 h-3.5 shrink-0" />
+            <span>Navidad</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => selectHeroTheme('remote')}
+            className={`tv-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              heroTheme === 'remote'
+                ? 'bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] text-[#061104] font-semibold shadow-sm'
+                : 'text-slate-200 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <MonitorPlay className="w-3.5 h-3.5 shrink-0" />
+            <span>Control TV</span>
+          </button>
+        </div>
+
+        <div className="relative z-10 w-full p-6 sm:p-10 lg:p-12 pt-16 sm:pt-12 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl space-y-3.5">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold">
               {liveEvent ? (
@@ -659,12 +718,10 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
                 className="tv-focus group w-[236px] sm:w-[252px] shrink-0 rounded-xl overflow-hidden bg-[#0D1B16]/92 border border-amber-200/14 hover:border-amber-300/50 text-left transition-all cursor-pointer flex flex-col"
               >
                 <div className="relative h-28 w-full overflow-hidden bg-[#07110E]">
-                  <img
-                    src={station.coverUrl || ARTWORK_ASSETS.llanosBackdrop}
+                  <ResolvedCoverImage
+                    src={station.coverUrl}
+                    fallback={ARTWORK_ASSETS.llanosBackdrop}
                     alt={station.name}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover opacity-70 transition-transform duration-300 group-hover:scale-105"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/95 via-[#06100C]/45 to-transparent" />

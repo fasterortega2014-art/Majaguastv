@@ -192,7 +192,21 @@ function isCustomChannelLogo(artworkUrl?: string): boolean {
   const trimmed = artworkUrl.trim();
   if (!trimmed) return false;
   // Built-in default genre stock images are backdrops, not individual network logos
-  if (trimmed.startsWith('/src/assets/images/')) return false;
+  if (
+    trimmed.startsWith('/src/assets/images/') ||
+    trimmed.includes('channel_sports_live_') ||
+    trimmed.includes('channel_cinema_hd_') ||
+    trimmed.includes('channel_news_studio_') ||
+    trimmed.includes('channel_nature_4k_') ||
+    trimmed.includes('channel_kids_family_') ||
+    trimmed.includes('llano_') ||
+    trimmed.includes('llanos_') ||
+    trimmed.includes('sector_') ||
+    trimmed.includes('central_azucarero_') ||
+    trimmed.includes('embalse_riego_')
+  ) {
+    return false;
+  }
   return (
     trimmed.startsWith('http://') ||
     trimmed.startsWith('https://') ||

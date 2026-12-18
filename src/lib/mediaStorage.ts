@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { resolveBundledAssetUrl } from './defaultChannels';
 import {
   doc,
   getDoc,
@@ -575,7 +576,8 @@ export function useResolvedMediaUrl(rawUrl: string): {
   const trimmed = rawUrl.trim();
   const isMedia = isUploadedMediaUri(trimmed);
   const assetId = isMedia ? extractMediaAssetId(trimmed) : null;
-  const cachedImmediate = assetId ? memoryUrlCache.get(assetId) || '' : trimmed;
+  const bundledDirect = !isMedia ? resolveBundledAssetUrl(trimmed) : '';
+  const cachedImmediate = assetId ? memoryUrlCache.get(assetId) || '' : bundledDirect;
 
   const [resolvedUrl, setResolvedUrl] = useState<string>(cachedImmediate);
   const [loading, setLoading] = useState<boolean>(Boolean(isMedia && !cachedImmediate));
@@ -590,7 +592,7 @@ export function useResolvedMediaUrl(rawUrl: string): {
     }
 
     if (!isMedia) {
-      setResolvedUrl(trimmed);
+      setResolvedUrl(bundledDirect);
       setLoading(false);
       setError(false);
       return;

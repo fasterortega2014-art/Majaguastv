@@ -7,31 +7,92 @@ import type {
   VideoQuality,
 } from '../types/tv';
 
+import llanosBackdropImg from '../assets/images/llanos_sunset_backdrop_1797475745563.jpg';
+import llanosHorizonImg from '../assets/images/llanos_twilight_horizon_1797475745696.jpg';
+import centralAzucareroMajaguasImg from '../assets/images/central_azucarero_majaguas_1797520453325.jpg';
+import embalseRiegoMajaguasImg from '../assets/images/embalse_riego_majaguas_1797520646714.jpg';
+import sectorLaEsperanzaImg from '../assets/images/sector_la_esperanza_1797520648675.jpg';
+import sectorTocuyanoSantafeImg from '../assets/images/sector_tocuyano_santafe_1797520649527.jpg';
+import sectorApizaMasatoImg from '../assets/images/sector_apiza_masato_1797520650140.jpg';
+import sectorAlgarrobitoImg from '../assets/images/sector_algarrobito_1797520649074.jpg';
+import sectorQuebradaHondaImg from '../assets/images/sector_quebrada_honda_1797520652473.jpg';
+import llanoVacasAmanecerImg from '../assets/images/llano_vacas_amanecer_1797520150284.jpg';
+import llanoSiembrasMaizImg from '../assets/images/llano_siembras_maiz_1797520151458.jpg';
+import llanoArrozalesVerdesImg from '../assets/images/llano_arrozales_verdes_1797520154229.jpg';
+import llanoGanadoAtardecerImg from '../assets/images/llano_ganado_atardecer_1797520154039.jpg';
+import llanoCaballoHatoImg from '../assets/images/llano_caballo_hato_1797520153207.jpg';
+import llanoEsteroPalmerasImg from '../assets/images/llano_estero_palmeras_1797520159969.jpg';
+import heroBackdropImg from '../assets/images/tv_hero_cinema_backdrop_1797427829071.jpg';
+import sportsImg from '../assets/images/channel_sports_live_1797427831684.jpg';
+import cinemaImg from '../assets/images/channel_cinema_hd_1797427831847.jpg';
+import newsImg from '../assets/images/channel_news_studio_1797427828791.jpg';
+import natureImg from '../assets/images/channel_nature_4k_1797427833430.jpg';
+import kidsImg from '../assets/images/channel_kids_family_1797427831356.jpg';
+import heroSmartTvRemoteImg from '../assets/images/hero_smarttv_remote_1797637624978.jpg';
+import heroSmartTvNavidadImg from '../assets/images/hero_smarttv_navidad_1797637668685.jpg';
+
 export const BRAND_LOGO_PATH = '/assets/majaguas-logo-transparent.png';
 
 export const ARTWORK_ASSETS = {
-  llanosBackdrop: '/src/assets/images/llanos_sunset_backdrop_1797475745563.jpg',
-  llanosHorizon: '/src/assets/images/llanos_twilight_horizon_1797475745696.jpg',
-  centralAzucareroMajaguas: '/src/assets/images/central_azucarero_majaguas_1797520453325.jpg',
-  embalseRiegoMajaguas: '/src/assets/images/embalse_riego_majaguas_1797520646714.jpg',
-  sectorLaEsperanza: '/src/assets/images/sector_la_esperanza_1797520648675.jpg',
-  sectorTocuyanoSantafe: '/src/assets/images/sector_tocuyano_santafe_1797520649527.jpg',
-  sectorApizaMasato: '/src/assets/images/sector_apiza_masato_1797520650140.jpg',
-  sectorAlgarrobito: '/src/assets/images/sector_algarrobito_1797520649074.jpg',
-  sectorQuebradaHonda: '/src/assets/images/sector_quebrada_honda_1797520652473.jpg',
-  llanoVacasAmanecer: '/src/assets/images/llano_vacas_amanecer_1797520150284.jpg',
-  llanoSiembrasMaiz: '/src/assets/images/llano_siembras_maiz_1797520151458.jpg',
-  llanoArrozalesVerdes: '/src/assets/images/llano_arrozales_verdes_1797520154229.jpg',
-  llanoGanadoAtardecer: '/src/assets/images/llano_ganado_atardecer_1797520154039.jpg',
-  llanoCaballoHato: '/src/assets/images/llano_caballo_hato_1797520153207.jpg',
-  llanoEsteroPalmeras: '/src/assets/images/llano_estero_palmeras_1797520159969.jpg',
-  heroBackdrop: '/src/assets/images/tv_hero_cinema_backdrop_1797427829071.jpg',
-  sports: '/src/assets/images/channel_sports_live_1797427831684.jpg',
-  cinema: '/src/assets/images/channel_cinema_hd_1797427831847.jpg',
-  news: '/src/assets/images/channel_news_studio_1797427828791.jpg',
-  nature: '/src/assets/images/channel_nature_4k_1797427833430.jpg',
-  kids: '/src/assets/images/channel_kids_family_1797427831356.jpg',
+  llanosBackdrop: llanosBackdropImg,
+  llanosHorizon: llanosHorizonImg,
+  centralAzucareroMajaguas: centralAzucareroMajaguasImg,
+  embalseRiegoMajaguas: embalseRiegoMajaguasImg,
+  sectorLaEsperanza: sectorLaEsperanzaImg,
+  sectorTocuyanoSantafe: sectorTocuyanoSantafeImg,
+  sectorApizaMasato: sectorApizaMasatoImg,
+  sectorAlgarrobito: sectorAlgarrobitoImg,
+  sectorQuebradaHonda: sectorQuebradaHondaImg,
+  llanoVacasAmanecer: llanoVacasAmanecerImg,
+  llanoSiembrasMaiz: llanoSiembrasMaizImg,
+  llanoArrozalesVerdes: llanoArrozalesVerdesImg,
+  llanoGanadoAtardecer: llanoGanadoAtardecerImg,
+  llanoCaballoHato: llanoCaballoHatoImg,
+  llanoEsteroPalmeras: llanoEsteroPalmerasImg,
+  heroBackdrop: heroBackdropImg,
+  heroSmartTvRemote: heroSmartTvRemoteImg,
+  heroSmartTvNavidad: heroSmartTvNavidadImg,
+  sports: sportsImg,
+  cinema: cinemaImg,
+  news: newsImg,
+  nature: natureImg,
+  kids: kidsImg,
 } as const;
+
+const LEGACY_SRC_ASSET_MAP: Record<string, string> = {
+  '/src/assets/images/llanos_sunset_backdrop_1797475745563.jpg': llanosBackdropImg,
+  '/src/assets/images/llanos_twilight_horizon_1797475745696.jpg': llanosHorizonImg,
+  '/src/assets/images/central_azucarero_majaguas_1797520453325.jpg': centralAzucareroMajaguasImg,
+  '/src/assets/images/embalse_riego_majaguas_1797520646714.jpg': embalseRiegoMajaguasImg,
+  '/src/assets/images/sector_la_esperanza_1797520648675.jpg': sectorLaEsperanzaImg,
+  '/src/assets/images/sector_tocuyano_santafe_1797520649527.jpg': sectorTocuyanoSantafeImg,
+  '/src/assets/images/sector_apiza_masato_1797520650140.jpg': sectorApizaMasatoImg,
+  '/src/assets/images/sector_algarrobito_1797520649074.jpg': sectorAlgarrobitoImg,
+  '/src/assets/images/sector_quebrada_honda_1797520652473.jpg': sectorQuebradaHondaImg,
+  '/src/assets/images/llano_vacas_amanecer_1797520150284.jpg': llanoVacasAmanecerImg,
+  '/src/assets/images/llano_siembras_maiz_1797520151458.jpg': llanoSiembrasMaizImg,
+  '/src/assets/images/llano_arrozales_verdes_1797520154229.jpg': llanoArrozalesVerdesImg,
+  '/src/assets/images/llano_ganado_atardecer_1797520154039.jpg': llanoGanadoAtardecerImg,
+  '/src/assets/images/llano_caballo_hato_1797520153207.jpg': llanoCaballoHatoImg,
+  '/src/assets/images/llano_estero_palmeras_1797520159969.jpg': llanoEsteroPalmerasImg,
+  '/src/assets/images/tv_hero_cinema_backdrop_1797427829071.jpg': heroBackdropImg,
+  '/src/assets/images/channel_sports_live_1797427831684.jpg': sportsImg,
+  '/src/assets/images/channel_cinema_hd_1797427831847.jpg': cinemaImg,
+  '/src/assets/images/channel_news_studio_1797427828791.jpg': newsImg,
+  '/src/assets/images/channel_nature_4k_1797427833430.jpg': natureImg,
+  '/src/assets/images/channel_kids_family_1797427831356.jpg': kidsImg,
+};
+
+/**
+ * Translates any legacy `/src/assets/images/...` string stored in Firestore
+ * into its Vite-bundled production URL so covers never break on Vercel.
+ */
+export function resolveBundledAssetUrl(url?: string | null): string {
+  if (!url) return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  return LEGACY_SRC_ASSET_MAP[trimmed] || trimmed;
+}
 
 export interface LlaneroCoverScene {
   src: string;
