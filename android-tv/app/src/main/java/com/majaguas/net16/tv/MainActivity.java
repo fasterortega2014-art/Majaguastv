@@ -9,16 +9,22 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.WindowManager;
+import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 public class MainActivity extends Activity {
 
     private static final String APP_URL = "https://majaguastv.vercel.app";
+    private static final long DOUBLE_BACK_EXIT_WINDOW_MS = 2500L;
+
     private WebView webView;
+    private long lastBackPressedAt = 0L;
+    private Toast exitToast;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -80,6 +86,65 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void handleRemoteBackPress() {
+        try {
+            if (webView != null) {
+                webView.evaluateJavascript(
+                        "(function(){ try { return typeof window.__majaguasHandleBack === 'function' ? window.__majaguasHandleBack() : 'fallback'; } catch(e) { return 'fallback'; } })()",
+                        new ValueCallback<String>() {
+                            @Override
+                            public void onReceiveValue(String value) {
+                                if ("\"handled\"".equals(value)) {
+                                    // Web app closed a drawer/section or displayed its first-press exit prompt
+                                    lastBackPressedAt = 0L;
+                                    return;
+                                }
+                                if ("\"exit\"".equals(value)) {
+                                    exitAppNow();
+                                    return;
+                                }
+                                handleNativeDoubleBackExit();
+                            }
+                        }
+                );
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        handleNativeDoubleBackExit();
+    }
+
+    private void handleNativeDoubleBackExit() {
+        long now = System.currentTimeMillis();
+        if (lastBackPressedAt > 0L && (now - lastBackPressedAt) < DOUBLE_BACK_EXIT_WINDOW_MS) {
+            exitAppNow();
+            return;
+        }
+        lastBackPressedAt = now;
+        try {
+            if (exitToast != null) {
+                exitToast.cancel();
+            }
+            exitToast = Toast.makeText(
+                    MainActivity.this,
+                    "Presiona ATRÁS otra vez para salir de MAJAGUAS.NET16 TV",
+                    Toast.LENGTH_SHORT
+            );
+            exitToast.show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void exitAppNow() {
+        try {
+            if (exitToast != null) {
+                exitToast.cancel();
+            }
+        } catch (Throwable ignored) {
+        }
+        finish();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -111,11 +176,14 @@ public class MainActivity extends Activity {
             if (webView != null && !webView.hasFocus()) {
                 webView.requestFocus();
             }
-            if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
-                    && event.getAction() == KeyEvent.ACTION_UP
-                    && webView != null
-                    && webView.canGoBack()) {
-                webView.goBack();
+            if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    return true;
+                }
+                if (event.getAction() == KeyEvent.ACTION_UP && event.getRepeatCount() == 0) {
+                    handleRemoteBackPress();
+                    return true;
+                }
                 return true;
             }
         } catch (Throwable ignored) {
@@ -124,8 +192,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        handleRemoteBackPress();
+    }
+
+    @Override
     protected void onDestroy() {
         try {
+            if (exitToast != null) {
+                exitToast.cancel();
+                exitToast = null;
+            }
             if (webView != null) {
                 webView.destroy();
                 webView = null;

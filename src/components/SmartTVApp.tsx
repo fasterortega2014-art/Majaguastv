@@ -67,6 +67,14 @@ import {
 
 type NavSection = 'live' | 'events' | 'movies' | 'radio' | 'epg' | 'favorites' | 'account' | 'admin';
 
+declare global {
+  interface Window {
+    __majaguasHandleBack?: () => 'handled' | 'exit';
+  }
+}
+
+const DOUBLE_BACK_EXIT_WINDOW_MS = 2500;
+
 const CHANNEL_CATEGORY_META: Record<
   'Todos' | ChannelCategory,
   { Icon: React.ComponentType<{ className?: string }>; colorClass: string }
@@ -163,6 +171,8 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     return 'live';
   });
   const [selectedCategory, setSelectedCategory] = useState<'Todos' | ChannelCategory>('Todos');
+  const [epgCategory, setEpgCategory] = useState<'Todos' | ChannelCategory>('Todos');
+  const [epgSearch, setEpgSearch] = useState('');
   const [selectedGenre, setSelectedGenre] = useState<'Todas' | MovieGenre>('Todas');
   const [activeMovieId, setActiveMovieId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -180,10 +190,13 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const [hudVisible, setHudVisible] = useState<boolean>(true);
   const [channelDrawerOpen, setChannelDrawerOpen] = useState<boolean>(false);
   const [zapBannerChannel, setZapBannerChannel] = useState<Channel | null>(null);
+  const [exitPromptVisible, setExitPromptVisible] = useState<boolean>(false);
 
   const dialTimerRef = useRef<number | null>(null);
   const hudTimerRef = useRef<number | null>(null);
   const zapTimerRef = useRef<number | null>(null);
+  const exitPromptTimerRef = useRef<number | null>(null);
+  const lastBackPressRef = useRef<number>(0);
   const mainRef = useRef<HTMLElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
@@ -459,6 +472,36 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         return;
       }
 
+      // 4. Unified Smart TV Back / Escape handling across ALL sections (requires double-press to exit)
+      const isBackOrEscape =
+        key === 'Escape' ||
+        key === 'Back' ||
+        key === 'BrowserBack' ||
+        key === 'GoBack' ||
+        key === 'XF86Back' ||
+        code === 27 ||
+        code === 4 ||
+        code === 10009 ||
+        code === 461;
+
+      if (isBackOrEscape) {
+        // If typing in an input field, blur the input first on Back/Escape
+        if (isTextField && target) {
+          e.preventDefault();
+          e.stopPropagation();
+          target.blur();
+          return;
+        }
+        const outcome = handleBackActionRef.current();
+        if (outcome === 'handled') {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        // Second press within 2.5s -> let browser/TV exit cleanly
+        return;
+      }
+
       if (section !== 'live') return;
 
       const isUp = key === 'ArrowUp' || key === 'Up' || key === 'DPadUp' || code === 38 || code === 19;
@@ -474,17 +517,9 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         code === 23 ||
         code === 66;
       const isMenu = key === 'ContextMenu' || key === 'Menu' || code === 82;
-      const isBackOrEscape = key === 'Escape' || key === 'Back' || code === 27 || code === 4;
 
-      // 4. Translucent Channel Drawer open state
+      // 5. Translucent Channel Drawer open state
       if (channelDrawerOpen) {
-        if (isBackOrEscape) {
-          e.preventDefault();
-          e.stopPropagation();
-          setChannelDrawerOpen(false);
-          setHudVisible(false);
-          return;
-        }
         // Pressing Right while focused on a vertical channel row closes the drawer cleanly
         if (isRight && target?.hasAttribute('data-drawer-channel-id')) {
           e.preventDefault();
@@ -495,7 +530,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         return;
       }
 
-      // 5. Pure Fullscreen Live Watching Mode (HUD hidden & drawer closed):
+      // 6. Pure Fullscreen Live Watching Mode (HUD hidden & drawer closed):
       //    Up/Down = Direct CH+/CH- zapping
       //    Left / OK = Open Translucent Quick-Zap Channel Drawer
       //    Right / Menu = Reveal Top Bar & Player Controls for 4 seconds
@@ -524,22 +559,10 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
           showHudTemporarily(true);
           return;
         }
-        if (isBackOrEscape && previousChannelId) {
-          e.preventDefault();
-          e.stopPropagation();
-          recallPreviousChannel();
-          return;
-        }
         return;
       }
 
-      // 6. HUD Visible Mode: keep resetting 4s auto-hide timer on any navigation key
-      if (isBackOrEscape) {
-        e.preventDefault();
-        e.stopPropagation();
-        setHudVisible(false);
-        return;
-      }
+      // 7. HUD Visible Mode: keep resetting 4s auto-hide timer on any navigation key
       if (isMenu) {
         e.preventDefault();
         e.stopPropagation();
@@ -559,13 +582,97 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     channelDrawerOpen,
     dialBuffer,
     playableChannels,
-    previousChannelId,
     stepChannel,
     selectChannel,
-    recallPreviousChannel,
     showHudTemporarily,
     scheduleHudAutoHide,
   ]);
+
+  // Unified Back Action Handler:
+  // Closes open drawer / movie / secondary section / HUD first;
+  // Once on root Live TV screen, requires pressing Back TWICE within 2.5s to exit.
+  const handleBackAction = useCallback((): 'handled' | 'exit' => {
+    if (channelDrawerOpen) {
+      setChannelDrawerOpen(false);
+      setHudVisible(false);
+      return 'handled';
+    }
+    if (activeMovieId) {
+      setActiveMovieId(null);
+      return 'handled';
+    }
+    if (section !== 'live') {
+      setSection('live');
+      return 'handled';
+    }
+    if (hudVisible) {
+      setHudVisible(false);
+      return 'handled';
+    }
+
+    const now = Date.now();
+    if (lastBackPressRef.current > 0 && now - lastBackPressRef.current < DOUBLE_BACK_EXIT_WINDOW_MS) {
+      if (exitPromptTimerRef.current) {
+        window.clearTimeout(exitPromptTimerRef.current);
+        exitPromptTimerRef.current = null;
+      }
+      lastBackPressRef.current = 0;
+      setExitPromptVisible(false);
+      return 'exit';
+    }
+
+    lastBackPressRef.current = now;
+    setExitPromptVisible(true);
+    if (exitPromptTimerRef.current) {
+      window.clearTimeout(exitPromptTimerRef.current);
+    }
+    exitPromptTimerRef.current = window.setTimeout(() => {
+      setExitPromptVisible(false);
+      lastBackPressRef.current = 0;
+      exitPromptTimerRef.current = null;
+    }, DOUBLE_BACK_EXIT_WINDOW_MS);
+
+    return 'handled';
+  }, [channelDrawerOpen, activeMovieId, section, hudVisible]);
+
+  const handleBackActionRef = useRef(handleBackAction);
+  useEffect(() => {
+    handleBackActionRef.current = handleBackAction;
+  }, [handleBackAction]);
+
+  // Browser / PWA hardware Back button guard (popstate) + Android TV WebView JS bridge
+  useEffect(() => {
+    window.__majaguasHandleBack = () => handleBackActionRef.current();
+
+    const pushGuardState = () => {
+      try {
+        window.history.pushState({ majaguasBackGuard: true }, '', window.location.href);
+      } catch {
+        // Ignore restricted history API contexts
+      }
+    };
+
+    pushGuardState();
+
+    const onPopState = () => {
+      const outcome = handleBackActionRef.current();
+      if (outcome === 'handled') {
+        pushGuardState();
+      } else {
+        // Confirmed 2nd Back press within 2.5s -> exit cleanly
+        window.history.back();
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (exitPromptTimerRef.current) {
+        window.clearTimeout(exitPromptTimerRef.current);
+      }
+      delete window.__majaguasHandleBack;
+    };
+  }, []);
 
   const filteredChannels = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -579,6 +686,35 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
       return catOk && qOk;
     });
   }, [playableChannels, selectedCategory, searchTerm]);
+
+  const epgCategoryCounts = useMemo(() => {
+    const counts: Partial<Record<'Todos' | ChannelCategory, number>> = {
+      Todos: playableChannels.length,
+    };
+    for (const ch of playableChannels) {
+      counts[ch.category] = (counts[ch.category] || 0) + 1;
+    }
+    return counts;
+  }, [playableChannels]);
+
+  const epgAvailableCategories = useMemo(
+    () => CHANNEL_CATEGORIES.filter((cat) => (epgCategoryCounts[cat] || 0) > 0),
+    [epgCategoryCounts]
+  );
+
+  const epgFilteredChannels = useMemo(() => {
+    const q = epgSearch.trim().toLowerCase();
+    return playableChannels.filter((c) => {
+      const catOk = epgCategory === 'Todos' || c.category === epgCategory;
+      const qOk =
+        !q ||
+        c.name.toLowerCase().includes(q) ||
+        c.currentProgram.toLowerCase().includes(q) ||
+        c.nextProgram.toLowerCase().includes(q) ||
+        String(c.number).includes(q);
+      return catOk && qOk;
+    });
+  }, [playableChannels, epgCategory, epgSearch]);
 
   const favoriteChannels = useMemo(
     () => playableChannels.filter((c) => favoriteIds.includes(c.id)),
@@ -1193,90 +1329,191 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
             </div>
           )}
 
-          {/* VIEW 2: ELECTRONIC PROGRAM GUIDE (EPG) */}
+          {/* VIEW 2: ELECTRONIC PROGRAM GUIDE (EPG) — VISUAL SMART TV GRID */}
           {section === 'epg' && (
             <section className="space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                 <div>
                   <p className="text-xs font-semibold text-amber-300">Programación en tiempo real</p>
                   <h1 className="font-display text-2xl md:text-3xl font-bold text-white mt-1">
                     Guía de Canales EPG
                   </h1>
+                  <p className="text-xs text-slate-300/85 mt-1 font-mono tabular-nums">
+                    {epgFilteredChannels.length} de {playableChannels.length} canales · Hora local: {currentClock} · Plan {session.plan}
+                  </p>
                 </div>
-                <p className="text-xs text-amber-200/80 font-mono tabular-nums">
-                  Hora local: {currentClock} · Plan activo: {session.plan}
-                </p>
+
+                <div className="relative w-full lg:w-80 shrink-0">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={epgSearch}
+                    onChange={(e) => setEpgSearch(e.target.value)}
+                    placeholder="Buscar canal, programa o número..."
+                    className="tv-focus w-full h-10 pl-10 pr-9 rounded-xl bg-[#0D1B16]/90 border border-amber-200/18 text-sm text-white placeholder:text-slate-400"
+                  />
+                  {epgSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setEpgSearch('')}
+                      aria-label="Limpiar búsqueda"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 overflow-x-auto shadow-xl shadow-black/30">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-amber-200/12 text-xs text-amber-200/75 bg-[#091511]/60">
-                      <th className="py-3.5 px-4 font-medium">Canal</th>
-                      <th className="py-3.5 px-4 font-medium">Categoría</th>
-                      <th className="py-3.5 px-4 font-medium">Horario</th>
-                      <th className="py-3.5 px-4 font-medium">Al Aire Ahora</th>
-                      <th className="py-3.5 px-4 font-medium">A Continuación</th>
-                      <th className="py-3.5 px-4 font-medium text-right">Sintonizar</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-amber-200/8 text-sm">
-                    {playableChannels.map((ch) => {
-                      const locked = PLAN_RANK[session.plan] < PLAN_RANK[ch.minPlan];
-                      const isCurrent = ch.id === activeChannel?.id;
-                      return (
-                        <tr
-                          key={ch.id}
-                          className={`transition-colors ${
-                            isCurrent ? 'bg-[#6BBF1A]/15' : 'hover:bg-white/[0.04]'
-                          }`}
-                        >
-                          <td className="py-3 px-4 whitespace-nowrap">
-                            <div className="flex items-center gap-3">
-                              <div className="w-20 h-11 rounded-md overflow-hidden border border-amber-200/20 shrink-0">
-                                <ChannelCoverArtwork channel={ch} variant="thumb" showLocationLabel={false} />
-                              </div>
-                              <div>
-                                <span className="font-mono tabular-nums text-xs font-semibold text-[#85E62E] mr-2">
-                                  {String(ch.number).padStart(3, '0')}
-                                </span>
-                                <span className="font-medium text-white">{ch.name}</span>
-                              </div>
+              {/* Pro Genre Filter Tabs with Icons & Channel Counts */}
+              <div className="flex items-center gap-2 overflow-x-auto tv-scroll pb-1">
+                {(['Todos', ...epgAvailableCategories] as const).map((cat) => {
+                  const active = epgCategory === cat;
+                  const { Icon, colorClass } = CHANNEL_CATEGORY_META[cat];
+                  const count = epgCategoryCounts[cat] || 0;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setEpgCategory(cat)}
+                      className={`tv-focus inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer border ${
+                        active
+                          ? 'bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] border-[#85E62E] text-[#061104] font-semibold shadow-sm'
+                          : 'bg-[#0D1B16]/88 border-amber-200/14 text-slate-200 hover:bg-[#13261F] hover:border-amber-300/35 hover:text-white'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${active ? 'text-[#061104]' : colorClass}`}
+                      />
+                      <span>{cat}</span>
+                      <span
+                        className={`font-mono tabular-nums text-[11px] ${
+                          active ? 'text-[#061104]/80 font-bold' : 'text-slate-400'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Visual Smart TV Grid of Channels */}
+              {epgFilteredChannels.length === 0 ? (
+                <div className="rounded-2xl bg-[#0D1B16]/85 border border-amber-200/15 p-12 text-center space-y-2">
+                  <Tv className="w-8 h-8 text-amber-300/80 mx-auto" />
+                  <p className="font-display text-lg font-semibold text-white">
+                    No se encontraron canales en esta categoría
+                  </p>
+                  <p className="text-sm text-slate-300">
+                    Prueba otro género o borra el texto de búsqueda para ver toda la programación.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {epgFilteredChannels.map((ch) => {
+                    const locked = PLAN_RANK[session.plan] < PLAN_RANK[ch.minPlan];
+                    const isCurrent = ch.id === activeChannel?.id;
+                    const catMeta = CHANNEL_CATEGORY_META[ch.category] || CHANNEL_CATEGORY_META.Todos;
+                    const CatIcon = catMeta.Icon;
+
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => selectChannel(ch, { jumpToLive: true })}
+                        className={`tv-focus group rounded-xl overflow-hidden text-left transition-all duration-150 cursor-pointer flex flex-col border ${
+                          isCurrent
+                            ? 'bg-[#102619] border-[#85E62E] ring-1 ring-[#85E62E]/50 shadow-[0_14px_34px_rgba(107,191,26,0.18)]'
+                            : 'bg-[#0D1B16]/90 border-amber-200/14 hover:border-amber-300/45 hover:-translate-y-0.5 hover:bg-[#11241D]'
+                        }`}
+                      >
+                        {/* 16:9 Channel Visual Header */}
+                        <div className="relative aspect-[16/9] w-full bg-[#07110E] overflow-hidden">
+                          <ChannelCoverArtwork
+                            channel={ch}
+                            variant="card"
+                            showLocationLabel={false}
+                            className="transition-transform duration-200 group-hover:scale-105"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/95 via-[#06100C]/30 to-transparent" />
+
+                          <div className="absolute bottom-2.5 inset-x-3 flex items-end justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="font-mono tabular-nums text-xs font-bold text-[#85E62E]">
+                                CH {String(ch.number).padStart(3, '0')}
+                              </span>
+                              <h3 className="font-display text-base font-bold text-white truncate leading-snug">
+                                {ch.name}
+                              </h3>
                             </div>
-                          </td>
-                          <td className="py-3.5 px-4 text-xs text-amber-200/85 whitespace-nowrap">
-                            {ch.category} · {ch.quality}
-                          </td>
-                          <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-slate-300 whitespace-nowrap">
-                            {ch.programSchedule}
-                          </td>
-                          <td className="py-3.5 px-4 text-white font-medium">{ch.currentProgram}</td>
-                          <td className="py-3.5 px-4 text-slate-300/75">{ch.nextProgram || '—'}</td>
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => selectChannel(ch, { jumpToLive: true })}
-                              className="tv-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-[#6BBF1A] hover:text-[#061104] border border-amber-200/15 hover:border-transparent text-xs font-medium text-white transition-colors cursor-pointer"
-                            >
-                              {locked ? (
+                            {locked ? (
+                              <span className="w-8 h-8 rounded-lg bg-black/65 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
+                                <Lock className="w-4 h-4" />
+                              </span>
+                            ) : (
+                              <span className="w-8 h-8 rounded-lg bg-[#6BBF1A] group-hover:bg-[#84DF2C] text-[#061104] flex items-center justify-center shrink-0 shadow-md transition-colors">
+                                <Play className="w-4 h-4 fill-current" />
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Program Schedule Details */}
+                        <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+                          <div className="space-y-1.5">
+                            <div className="flex items-center gap-1.5 text-xs text-amber-200/90">
+                              <CatIcon className={`w-3.5 h-3.5 shrink-0 ${catMeta.colorClass}`} />
+                              <span className="truncate">{ch.category}</span>
+                              <span aria-hidden="true" className="text-slate-500">·</span>
+                              <span className="font-mono tabular-nums text-slate-300 shrink-0">{ch.quality}</span>
+                              {ch.programSchedule && (
                                 <>
-                                  <Lock className="w-3.5 h-3.5" />
-                                  Plan {ch.minPlan}
-                                </>
-                              ) : (
-                                <>
-                                  <Play className="w-3.5 h-3.5" />
-                                  Ver ahora
+                                  <span aria-hidden="true" className="text-slate-500">·</span>
+                                  <span className="font-mono tabular-nums text-slate-400 truncate">
+                                    {ch.programSchedule}
+                                  </span>
                                 </>
                               )}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            </div>
+
+                            <p className="text-sm font-semibold text-white line-clamp-1 leading-snug">
+                              {ch.currentProgram || 'Transmisión en Vivo'}
+                            </p>
+
+                            {ch.nextProgram && (
+                              <p className="text-xs text-slate-400 line-clamp-1">
+                                A continuación: {ch.nextProgram}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="pt-2 border-t border-white/8 flex items-center justify-between text-xs">
+                            <span
+                              className={`font-medium ${
+                                locked
+                                  ? 'text-amber-300'
+                                  : isCurrent
+                                    ? 'text-[#85E62E]'
+                                    : 'text-slate-300 group-hover:text-white'
+                              }`}
+                            >
+                              {locked
+                                ? `Disponible en Plan ${ch.minPlan}`
+                                : isCurrent
+                                  ? 'Viendo ahora'
+                                  : 'Sintonizar canal'}
+                            </span>
+                            <span className="font-mono tabular-nums text-[11px] text-slate-400">
+                              #{ch.number}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           )}
 
@@ -1547,6 +1784,20 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
 
       {/* REAL-TIME ON-SCREEN ISP BROADCASTS & LOCAL BUSINESS ADS */}
       {section !== 'admin' && <LiveBroadcastOverlay broadcasts={broadcasts} />}
+
+      {/* DOUBLE-BACK TO EXIT CONFIRMATION TOAST (SMART TV & MOBILE) */}
+      {exitPromptVisible && (
+        <div
+          role="status"
+          aria-live="assertive"
+          className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[120] px-5 py-3 rounded-xl bg-[#07130E]/95 backdrop-blur-xl border border-[#85E62E]/55 shadow-[0_18px_45px_rgba(0,0,0,0.88)] flex items-center gap-3 pointer-events-none"
+        >
+          <RotateCcw className="w-4 h-4 text-[#85E62E] shrink-0" />
+          <span className="text-sm font-medium text-white whitespace-nowrap">
+            Presiona <strong className="text-[#85E62E] font-semibold">ATRÁS</strong> otra vez para salir de MAJAGUAS.NET16 TV
+          </span>
+        </div>
+      )}
     </div>
   );
 };
