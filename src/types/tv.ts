@@ -286,6 +286,45 @@ export const EVENT_LIMITS = {
   URL_MAX: 512,
 } as const;
 
+export type CompanyVideoCategory =
+  | 'Conexiones'
+  | 'Trabajos'
+  | 'Informativos'
+  | 'Promociones'
+  | 'Tutoriales';
+
+export type CompanyVideoSource = 'uploaded' | 'direct' | 'youtube' | 'facebook' | 'tiktok';
+
+export const COMPANY_VIDEO_CATEGORIES: CompanyVideoCategory[] = [
+  'Conexiones',
+  'Trabajos',
+  'Informativos',
+  'Promociones',
+  'Tutoriales',
+];
+
+export interface CompanyVideo {
+  id: string;
+  title: string;
+  category: CompanyVideoCategory;
+  description: string;
+  sector: string;
+  videoUrl: string;
+  sourceType: CompanyVideoSource;
+  coverUrl: string;
+  sortOrder: number;
+  isActive: boolean;
+  createdBy: string;
+  updatedAtMs: number;
+}
+
+export const COMPANY_VIDEO_LIMITS = {
+  TITLE_MAX: 90,
+  SECTOR_MAX: 64,
+  DESCRIPTION_MAX: 300,
+  URL_MAX: 512,
+} as const;
+
 export interface WatchHistoryItem {
   channelId: string;
   channelName: string;

@@ -678,6 +678,77 @@
         }
       },
       "required": ["assetId", "index", "data", "createdBy", "createdAt"]
+    },
+    "CompanyVideo": {
+      "title": "ISP Company Channel Video",
+      "description": "Corporate video clip (fiber connections, field installations, informative updates, promos, or tutorials) broadcast on Canal Majaguas.net16 TV.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Conexiones", "Trabajos", "Informativos", "Promociones", "Tutoriales"]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "sector": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "videoUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 512,
+          "pattern": "^(https?://.+|media://[a-zA-Z0-9_-]{3,80})$"
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["uploaded", "direct", "youtube", "facebook", "tiktok"]
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "category",
+        "description",
+        "sector",
+        "videoUrl",
+        "sourceType",
+        "coverUrl",
+        "sortOrder",
+        "isActive",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -712,6 +783,10 @@
     "/events/{eventId}": {
       "schema": { "$ref": "#/entities/CommunityEvent" },
       "description": "Live community events from Las Majaguas and Portuguesa towns streamed via YouTube, Facebook, TikTok, or direct HLS."
+    },
+    "/companyVideos/{videoId}": {
+      "schema": { "$ref": "#/entities/CompanyVideo" },
+      "description": "Official Majaguas.net16 C.A corporate channel playlist featuring field installations, fiber connections, and informative ISP videos."
     },
     "/subscribers/{subscriberId}": {
       "schema": { "$ref": "#/entities/Subscriber" },

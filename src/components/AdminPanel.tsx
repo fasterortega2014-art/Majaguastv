@@ -20,6 +20,7 @@ import {
   Video,
   Subtitles,
   Languages,
+  Building2,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -31,6 +32,7 @@ import {
   type Channel,
   type ChannelCategory,
   type CommunityEvent,
+  type CompanyVideo,
   type Movie,
   type MovieGenre,
   type MovieLanguage,
@@ -43,6 +45,7 @@ import {
 import { BroadcastAdminTab } from './BroadcastAdminTab';
 import { RadioAdminTab } from './RadioAdminTab';
 import { EventsAdminTab } from './EventsAdminTab';
+import { CompanyChannelAdminTab } from './CompanyChannelAdminTab';
 import {
   listSubscribersAdmin,
   createSubscriberRecord,
@@ -89,9 +92,18 @@ interface AdminPanelProps {
   usingFirestoreRadios: boolean;
   broadcasts: BroadcastMessage[];
   events: CommunityEvent[];
+  companyVideos: CompanyVideo[];
+  initialTab?: AdminTab;
 }
 
-type AdminTab = 'subscribers' | 'channels' | 'events' | 'movies' | 'radios' | 'broadcasts';
+export type AdminTab =
+  | 'subscribers'
+  | 'channels'
+  | 'company'
+  | 'events'
+  | 'movies'
+  | 'radios'
+  | 'broadcasts';
 
 const ARTWORK_PRESETS = [
   { label: 'Horizonte del Llano (Predeterminado)', value: '' },
@@ -113,8 +125,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   usingFirestoreRadios,
   broadcasts,
   events,
+  companyVideos,
+  initialTab,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdminTab>('subscribers');
+  const [activeTab, setActiveTab] = useState<AdminTab>(initialTab || 'subscribers');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
   const [loadingSubs, setLoadingSubs] = useState(true);
   const [subSearch, setSubSearch] = useState('');
@@ -1047,6 +1067,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('company')}
+          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'company'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Building2 className="w-4 h-4" />
+          Canal 16 Empresa
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('events')}
           className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'events'
@@ -1600,6 +1632,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* TAB 4C: COMMUNITY LIVE EVENTS (YOUTUBE, FACEBOOK, TIKTOK, HLS) */}
       {activeTab === 'events' && (
         <EventsAdminTab events={events} onBanner={setBanner} />
+      )}
+
+      {/* TAB 4D: CANAL 16 MAJAGUAS.NET16 CORPORATE CHANNEL */}
+      {activeTab === 'company' && (
+        <CompanyChannelAdminTab videos={companyVideos} onBanner={setBanner} />
       )}
 
       {/* MODAL: CREATE / EDIT SUBSCRIBER */}

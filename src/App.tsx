@@ -11,6 +11,7 @@ import {
   subscribeBroadcasts,
   subscribeChannels,
   subscribeCommunityEvents,
+  subscribeCompanyVideos,
   subscribeMovies,
   subscribeRadios,
   subscribeSubscriberForUid,
@@ -29,6 +30,7 @@ import type {
   BroadcastMessage,
   Channel,
   CommunityEvent,
+  CompanyVideo,
   Movie,
   RadioStation,
   Subscriber,
@@ -55,6 +57,7 @@ function SmartTVRoot() {
   const [usingFirestoreRadios, setUsingFirestoreRadios] = useState(false);
   const [broadcasts, setBroadcasts] = useState<BroadcastMessage[]>([]);
   const [events, setEvents] = useState<CommunityEvent[]>([]);
+  const [companyVideos, setCompanyVideos] = useState<CompanyVideo[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readLocalFavorites());
   const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>(() => readLocalHistory());
 
@@ -272,6 +275,26 @@ function SmartTVRoot() {
     return unsubscribe;
   }, [authReady, firebaseUser?.uid, session?.isAdmin, isApprovedViewer]);
 
+  // Subscribe to Firestore Canal Majaguas.net16 corporate videos
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !session || !isApprovedViewer) {
+      setCompanyVideos([]);
+      return;
+    }
+
+    const unsubscribe = subscribeCompanyVideos(
+      session.isAdmin,
+      (remoteVideos) => {
+        setCompanyVideos(remoteVideos);
+      },
+      () => {
+        setCompanyVideos([]);
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, firebaseUser?.uid, session?.isAdmin, isApprovedViewer]);
+
   // Load persisted Firestore favorites for authenticated approved users
   useEffect(() => {
     if (!authReady || !firebaseUser || !isApprovedViewer) return;
@@ -474,6 +497,7 @@ function SmartTVRoot() {
       usingFirestoreRadios={usingFirestoreRadios}
       broadcasts={broadcasts}
       events={events}
+      companyVideos={companyVideos}
       favoriteIds={favoriteIds}
       watchHistory={watchHistory}
       onToggleFavorite={handleToggleFavorite}

@@ -36,6 +36,7 @@ import {
   Video,
   Radio,
   UserCircle,
+  Building2,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -45,6 +46,7 @@ import {
   type Channel,
   type ChannelCategory,
   type CommunityEvent,
+  type CompanyVideo,
   type Movie,
   type MovieGenre,
   type RadioStation,
@@ -56,9 +58,10 @@ import { VideoPlayer } from './VideoPlayer';
 import { VodPlayer } from './VodPlayer';
 import { ChannelCard } from './ChannelCard';
 import { ChannelCoverArtwork } from './ChannelCoverArtwork';
-import { AdminPanel } from './AdminPanel';
+import { AdminPanel, type AdminTab } from './AdminPanel';
 import { RadioSection } from './RadioSection';
 import { CommunityEventsSection } from './CommunityEventsSection';
+import { CompanyChannelSection } from './CompanyChannelSection';
 import { LiveBroadcastOverlay } from './LiveBroadcastOverlay';
 import { PWAInstallButton } from './PWAInstallButton';
 import { focusFirstInteractiveElement } from '../hooks/useGlobalSpatialNavigation';
@@ -68,7 +71,16 @@ import {
   useQualityMode,
 } from '../lib/bandwidthManager';
 
-type NavSection = 'live' | 'events' | 'movies' | 'radio' | 'epg' | 'favorites' | 'account' | 'admin';
+type NavSection =
+  | 'live'
+  | 'company'
+  | 'events'
+  | 'movies'
+  | 'radio'
+  | 'epg'
+  | 'favorites'
+  | 'account'
+  | 'admin';
 
 declare global {
   interface Window {
@@ -83,6 +95,7 @@ const NAV_SECTION_META: Record<
   { Icon: React.ComponentType<{ className?: string }>; colorClass: string }
 > = {
   live: { Icon: Tv, colorClass: 'text-[#85E62E]' },
+  company: { Icon: Building2, colorClass: 'text-emerald-400' },
   events: { Icon: Video, colorClass: 'text-rose-400' },
   movies: { Icon: Clapperboard, colorClass: 'text-violet-400' },
   radio: { Icon: Radio, colorClass: 'text-amber-300' },
@@ -135,6 +148,7 @@ interface SmartTVAppProps {
   usingFirestoreRadios: boolean;
   broadcasts: BroadcastMessage[];
   events: CommunityEvent[];
+  companyVideos: CompanyVideo[];
   favoriteIds: string[];
   watchHistory: WatchHistoryItem[];
   onToggleFavorite: (channel: Channel) => void;
@@ -172,6 +186,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   usingFirestoreRadios,
   broadcasts,
   events,
+  companyVideos,
   favoriteIds,
   watchHistory,
   onToggleFavorite,
@@ -187,6 +202,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     }
     return 'live';
   });
+  const [adminInitialTab, setAdminInitialTab] = useState<AdminTab | undefined>(undefined);
   const [selectedCategory, setSelectedCategory] = useState<'Todos' | ChannelCategory>('Todos');
   const [epgCategory, setEpgCategory] = useState<'Todos' | ChannelCategory>('Todos');
   const [epgSearch, setEpgSearch] = useState('');
@@ -236,6 +252,11 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const playableEvents = useMemo(
     () => events.filter((e) => e.isActive || session.isAdmin),
     [events, session.isAdmin]
+  );
+
+  const playableCompanyVideos = useMemo(
+    () => companyVideos.filter((v) => v.isActive),
+    [companyVideos]
   );
 
   const hasLiveCommunityEvent = useMemo(
@@ -741,6 +762,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const navItems: { id: NavSection; label: string }[] = session.isAdmin
     ? [
         { id: 'live', label: 'En Vivo' },
+        { id: 'company', label: 'Canal 16' },
         { id: 'events', label: 'Eventos' },
         { id: 'movies', label: 'Películas' },
         { id: 'radio', label: 'Radio FM' },
@@ -749,6 +771,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
       ]
     : [
         { id: 'live', label: 'En Vivo' },
+        { id: 'company', label: 'Canal 16' },
         { id: 'events', label: 'Eventos' },
         { id: 'movies', label: 'Películas' },
         { id: 'radio', label: 'Radio FM' },
@@ -1763,6 +1786,18 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
           {/* VIEW 4C: COMMUNITY LIVE EVENTS (YOUTUBE, FACEBOOK, TIKTOK, HLS) */}
           {section === 'events' && <CommunityEventsSection events={playableEvents} />}
 
+          {/* VIEW 4D: CANAL 16 MAJAGUAS.NET16 CORPORATE CHANNEL */}
+          {section === 'company' && (
+            <CompanyChannelSection
+              videos={playableCompanyVideos}
+              isAdmin={session.isAdmin}
+              onOpenAdminUpload={() => {
+                setAdminInitialTab('company');
+                setSection('admin');
+              }}
+            />
+          )}
+
           {/* VIEW 5: ISP ADMIN CONSOLE */}
           {section === 'admin' && session.isAdmin && (
             <AdminPanel
@@ -1774,6 +1809,8 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               usingFirestoreRadios={usingFirestoreRadios}
               broadcasts={broadcasts}
               events={events}
+              companyVideos={companyVideos}
+              initialTab={adminInitialTab}
             />
           )}
         </main>

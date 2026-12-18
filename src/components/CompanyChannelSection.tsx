@@ -1,0 +1,539 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Hls from 'hls.js';
+import {
+  LayoutGrid,
+  Wifi,
+  Wrench,
+  Megaphone,
+  Tag,
+  BookOpen,
+  Play,
+  SkipBack,
+  SkipForward,
+  Repeat,
+  MapPin,
+  Loader2,
+  AlertCircle,
+  RefreshCw,
+  Building2,
+  Upload,
+} from 'lucide-react';
+import {
+  COMPANY_VIDEO_CATEGORIES,
+  type CompanyVideo,
+  type CompanyVideoCategory,
+} from '../types/tv';
+import { ARTWORK_ASSETS, BRAND_LOGO_PATH } from '../lib/defaultChannels';
+import { isUploadedMediaUri, useResolvedMediaUrl } from '../lib/mediaStorage';
+import { SocialLiveStage } from './SocialLiveStage';
+import {
+  applyQualityCapToHls,
+  buildOptimizedHlsConfig,
+  useQualityMode,
+} from '../lib/bandwidthManager';
+
+interface CompanyChannelSectionProps {
+  videos: CompanyVideo[];
+  isAdmin?: boolean;
+  onOpenAdminUpload?: () => void;
+}
+
+const COMPANY_CATEGORY_META: Record<
+  'Todos' | CompanyVideoCategory,
+  { Icon: React.ComponentType<{ className?: string }>; label: string; colorClass: string }
+> = {
+  Todos: { Icon: LayoutGrid, label: 'Todos', colorClass: 'text-[#85E62E]' },
+  Conexiones: { Icon: Wifi, label: 'Conexiones', colorClass: 'text-emerald-400' },
+  Trabajos: { Icon: Wrench, label: 'Trabajos', colorClass: 'text-amber-300' },
+  Informativos: { Icon: Megaphone, label: 'Informativos', colorClass: 'text-sky-400' },
+  Promociones: { Icon: Tag, label: 'Promociones', colorClass: 'text-orange-400' },
+  Tutoriales: { Icon: BookOpen, label: 'Tutoriales', colorClass: 'text-violet-400' },
+};
+
+interface DirectCorporateVideoPlayerProps {
+  video: CompanyVideo;
+  onEnded: () => void;
+}
+
+const DirectCorporateVideoPlayer: React.FC<DirectCorporateVideoPlayerProps> = ({
+  video,
+  onEnded,
+}) => {
+  const { resolvedUrl, loading: mediaLoading, error: mediaError } = useResolvedMediaUrl(
+    video.videoUrl
+  );
+  const { resolvedUrl: resolvedPoster } = useResolvedMediaUrl(video.coverUrl);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const [qualityMode] = useQualityMode();
+  const qualityModeRef = useRef(qualityMode);
+  qualityModeRef.current = qualityMode;
+  const [playError, setPlayError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !resolvedUrl) return;
+
+    setPlayError(null);
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+
+    const isHls = !isUploadedMediaUri(video.videoUrl) && resolvedUrl.toLowerCase().includes('.m3u8');
+
+    const tryAutoPlay = () => {
+      const p = el.play();
+      if (p !== undefined) {
+        p.catch(() => {
+          // If browser blocks unmuted autoplay, start muted so the channel still rolls
+          el.muted = true;
+          el.play().catch(() => {});
+        });
+      }
+    };
+
+    if (isHls && Hls.isSupported()) {
+      const hls = new Hls(buildOptimizedHlsConfig(qualityModeRef.current, 'vod'));
+      hlsRef.current = hls;
+      hls.loadSource(resolvedUrl);
+      hls.attachMedia(el);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        applyQualityCapToHls(hls, qualityModeRef.current);
+        tryAutoPlay();
+      });
+      hls.on(Hls.Events.ERROR, (_e, data) => {
+        if (data.fatal) {
+          setPlayError('No se pudo cargar este video ahora. Pulsa Reintentar o pasa al siguiente.');
+        }
+      });
+    } else {
+      el.src = resolvedUrl;
+      el.load();
+      tryAutoPlay();
+    }
+
+    return () => {
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+    };
+  }, [resolvedUrl, video.videoUrl, retryKey]);
+
+  useEffect(() => {
+    if (hlsRef.current) {
+      applyQualityCapToHls(hlsRef.current, qualityMode);
+    }
+  }, [qualityMode]);
+
+  if (mediaLoading) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-[#060E0B] text-slate-200 p-6">
+        <Loader2 className="w-8 h-8 text-[#85E62E] animate-spin" />
+        <p className="text-sm font-medium">Cargando video de Canal Majaguas.net16...</p>
+      </div>
+    );
+  }
+
+  if (mediaError || playError || !resolvedUrl) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-[#060E0B] text-slate-200 p-6 text-center">
+        <AlertCircle className="w-8 h-8 text-amber-300" />
+        <p className="text-sm font-medium max-w-md">
+          {playError || 'No se pudo cargar este video del canal empresarial.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => setRetryKey((n) => n + 1)}
+          className="tv-focus inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#6BBF1A] hover:bg-[#84DF2C] text-[#061104] text-xs font-bold cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          Reintentar
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-full h-full bg-black">
+      <video
+        ref={videoRef}
+        controls
+        playsInline
+        preload="metadata"
+        poster={resolvedPoster || ARTWORK_ASSETS.centralAzucareroMajaguas}
+        onEnded={onEnded}
+        onError={() =>
+          setPlayError('Error al reproducir este video. Verifica el formato MP4/WebM o avanza al siguiente.')
+        }
+        className="w-full h-full object-contain bg-black"
+      />
+      {/* Discreet TV Channel Bug (top-right corner) */}
+      <div className="pointer-events-none absolute top-3.5 right-4 z-10 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/55 backdrop-blur-md border border-white/12">
+        <img
+          src={BRAND_LOGO_PATH}
+          alt="Majaguas.net16"
+          referrerPolicy="no-referrer"
+          className="h-5 w-auto object-contain"
+        />
+        <span className="font-mono text-[11px] font-bold text-[#85E62E] tracking-wide">
+          CANAL 16
+        </span>
+      </div>
+    </div>
+  );
+};
+
+interface CompanyVideoCardCoverProps {
+  coverUrl: string;
+  alt: string;
+}
+
+const CompanyVideoCardCover: React.FC<CompanyVideoCardCoverProps> = ({ coverUrl, alt }) => {
+  const { resolvedUrl } = useResolvedMediaUrl(coverUrl);
+  const src = resolvedUrl || ARTWORK_ASSETS.centralAzucareroMajaguas;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      className="w-full h-full object-cover opacity-85 group-hover:scale-105 transition-transform duration-300"
+    />
+  );
+};
+
+export const CompanyChannelSection: React.FC<CompanyChannelSectionProps> = ({
+  videos,
+  isAdmin = false,
+  onOpenAdminUpload,
+}) => {
+  const [selectedCategory, setSelectedCategory] = useState<'Todos' | CompanyVideoCategory>('Todos');
+  const [activeId, setActiveId] = useState<string>(() => videos[0]?.id || '');
+  const [autoAdvance, setAutoAdvance] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (videos.length === 0) {
+      setActiveId('');
+      return;
+    }
+    if (!videos.some((v) => v.id === activeId)) {
+      setActiveId(videos[0].id);
+    }
+  }, [videos, activeId]);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Partial<Record<'Todos' | CompanyVideoCategory, number>> = {
+      Todos: videos.length,
+    };
+    for (const v of videos) {
+      counts[v.category] = (counts[v.category] || 0) + 1;
+    }
+    return counts;
+  }, [videos]);
+
+  const availableCategories = useMemo(
+    () => COMPANY_VIDEO_CATEGORIES.filter((c) => (categoryCounts[c] || 0) > 0),
+    [categoryCounts]
+  );
+
+  const filteredVideos = useMemo(
+    () => videos.filter((v) => selectedCategory === 'Todos' || v.category === selectedCategory),
+    [videos, selectedCategory]
+  );
+
+  const activeVideo = useMemo(
+    () => videos.find((v) => v.id === activeId) || videos[0] || null,
+    [videos, activeId]
+  );
+
+  const activeIndex = useMemo(
+    () => (activeVideo ? videos.findIndex((v) => v.id === activeVideo.id) : -1),
+    [videos, activeVideo]
+  );
+
+  const stepVideo = useCallback(
+    (delta: 1 | -1) => {
+      if (videos.length === 0) return;
+      const idx = videos.findIndex((v) => v.id === activeVideo?.id);
+      const nextIdx = (idx + delta + videos.length) % videos.length;
+      setActiveId(videos[nextIdx].id);
+    },
+    [videos, activeVideo?.id]
+  );
+
+  const handleVideoEnded = useCallback(() => {
+    if (!autoAdvance || videos.length === 0) return;
+    if (videos.length === 1) return;
+    stepVideo(1);
+  }, [autoAdvance, videos.length, stepVideo]);
+
+  if (videos.length === 0) {
+    return (
+      <section className="rounded-2xl bg-[#0D1B16]/90 backdrop-blur-md border border-amber-200/18 p-8 md:p-12 text-center space-y-4">
+        <div className="w-14 h-14 rounded-2xl bg-[#6BBF1A]/15 border border-[#85E62E]/35 flex items-center justify-center mx-auto">
+          <Building2 className="w-7 h-7 text-[#85E62E]" />
+        </div>
+        <div className="space-y-1.5 max-w-xl mx-auto">
+          <p className="text-xs font-semibold text-amber-300">Canal 16 · Majaguas.net16 C.A</p>
+          <h1 className="font-display text-2xl md:text-3xl font-bold text-white">
+            Canal Informativo y Trabajos en Campo
+          </h1>
+          <p className="text-sm text-slate-300 leading-relaxed">
+            Aquí se transmitirán los videos de instalaciones de fibra óptica, conexiones en las
+            comunidades, avances técnicos y avisos oficiales de Majaguas.net16 C.A.
+          </p>
+        </div>
+        {isAdmin && onOpenAdminUpload && (
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={onOpenAdminUpload}
+              className="tv-focus inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:from-[#79D120] hover:to-[#95F238] text-[#061104] text-sm font-bold cursor-pointer shadow-lg"
+            >
+              <Upload className="w-4 h-4" />
+              Subir Primer Video en Panel ISP
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  const activeMeta =
+    activeVideo ? COMPANY_CATEGORY_META[activeVideo.category] || COMPANY_CATEGORY_META.Informativos : COMPANY_CATEGORY_META.Todos;
+  const ActiveIcon = activeMeta.Icon;
+  const isDirectOrUploaded =
+    activeVideo?.sourceType === 'uploaded' || activeVideo?.sourceType === 'direct';
+
+  return (
+    <section className="space-y-6">
+      {/* HEADER */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold text-amber-300">
+            Canal 16 Oficial · Majaguas.net16 C.A
+          </p>
+          <h1 className="font-display text-2xl md:text-3xl font-bold text-white mt-1">
+            Nuestra Empresa en Vivo
+          </h1>
+          <p className="text-xs text-slate-300/85 mt-1">
+            Conexiones de fibra óptica, trabajos de campo, mejoras de red e informativos para nuestros clientes.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setAutoAdvance((v) => !v)}
+            className={`tv-focus h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-2 border transition-colors cursor-pointer whitespace-nowrap ${
+              autoAdvance
+                ? 'bg-[#6BBF1A]/20 border-[#85E62E]/45 text-[#B7F86E]'
+                : 'bg-[#0D1B16]/88 border-white/15 text-slate-300 hover:text-white'
+            }`}
+          >
+            <Repeat className="w-3.5 h-3.5" />
+            {autoAdvance ? 'Emisión Continua Activa' : 'Emisión Continua Pausada'}
+          </button>
+        </div>
+      </div>
+
+      {/* MAIN 16:9 CORPORATE TV PLAYER STAGE */}
+      {activeVideo && (
+        <div className="rounded-2xl overflow-hidden bg-[#0A1611] border border-amber-200/20 shadow-[0_24px_70px_rgba(0,0,0,0.72)]">
+          <div className="relative aspect-video w-full bg-black">
+            {isDirectOrUploaded ? (
+              <DirectCorporateVideoPlayer
+                key={activeVideo.id}
+                video={activeVideo}
+                onEnded={handleVideoEnded}
+              />
+            ) : (
+              <SocialLiveStage
+                key={activeVideo.id}
+                streamUrl={activeVideo.videoUrl}
+                title={activeVideo.title}
+                subtitle={activeVideo.sector || activeVideo.category}
+                coverUrl={activeVideo.coverUrl}
+              />
+            )}
+          </div>
+
+          {/* NOW PLAYING INFO & CHANNEL CONTROLS BAR */}
+          <div className="p-4 sm:p-5 bg-[#0D1B16]/95 border-t border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-300">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                  <ActiveIcon className={`w-3.5 h-3.5 ${activeMeta.colorClass}`} />
+                  {activeMeta.label}
+                </span>
+                {activeVideo.sector && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-500">·</span>
+                    <span className="inline-flex items-center gap-1 text-amber-200">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      {activeVideo.sector}
+                    </span>
+                  </>
+                )}
+                <span aria-hidden="true" className="text-slate-500">·</span>
+                <span className="font-mono tabular-nums text-[#85E62E] font-semibold">
+                  Video {activeIndex + 1} de {videos.length}
+                </span>
+              </div>
+
+              <h2 className="font-display text-lg md:text-xl font-bold text-white leading-snug">
+                {activeVideo.title}
+              </h2>
+
+              {activeVideo.description && (
+                <p className="text-xs sm:text-sm text-slate-300/90 leading-relaxed max-w-3xl">
+                  {activeVideo.description}
+                </p>
+              )}
+            </div>
+
+            {videos.length > 1 && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => stepVideo(-1)}
+                  className="tv-focus h-10 px-3.5 rounded-xl bg-white/8 hover:bg-white/16 border border-white/14 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <SkipBack className="w-4 h-4" />
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepVideo(1)}
+                  className="tv-focus h-10 px-4 rounded-xl bg-[#6BBF1A] hover:bg-[#84DF2C] text-[#061104] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  Siguiente
+                  <SkipForward className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* PRO CATEGORY FILTER BAR */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="font-display text-lg font-bold text-white">
+          Programación de Canal 16 ({filteredVideos.length})
+        </h3>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto tv-scroll pb-1 max-w-full">
+          {(['Todos', ...availableCategories] as const).map((cat) => {
+            const active = selectedCategory === cat;
+            const { Icon, label, colorClass } = COMPANY_CATEGORY_META[cat];
+            const count = categoryCounts[cat] || 0;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`tv-focus inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer border ${
+                  active
+                    ? 'bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] border-[#85E62E] text-[#061104] font-semibold'
+                    : 'bg-[#0D1B16]/88 border-amber-200/14 text-slate-200 hover:bg-[#13261F] hover:text-white'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#061104]' : colorClass}`} />
+                <span>{label}</span>
+                <span
+                  className={`font-mono tabular-nums text-[11px] ${
+                    active ? 'text-[#061104]/80 font-bold' : 'text-slate-400'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* VISUAL SMART TV VIDEO GRID */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        {filteredVideos.map((vid, idx) => {
+          const isCurrent = vid.id === activeVideo?.id;
+          const meta = COMPANY_CATEGORY_META[vid.category] || COMPANY_CATEGORY_META.Informativos;
+          const CatIcon = meta.Icon;
+
+          return (
+            <button
+              key={vid.id}
+              type="button"
+              onClick={() => {
+                setActiveId(vid.id);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`tv-focus group text-left rounded-xl overflow-hidden flex flex-col transition-all duration-150 cursor-pointer border ${
+                isCurrent
+                  ? 'bg-[#102619] border-[#85E62E] ring-1 ring-[#85E62E]/50 shadow-[0_14px_34px_rgba(107,191,26,0.18)]'
+                  : 'bg-[#0D1B16]/90 border-amber-200/14 hover:border-amber-300/45 hover:-translate-y-0.5'
+              }`}
+            >
+              <div className="relative aspect-video w-full bg-[#07110E] overflow-hidden">
+                <CompanyVideoCardCover coverUrl={vid.coverUrl} alt={vid.title} />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/95 via-[#06100C]/25 to-transparent" />
+                <div className="absolute bottom-2.5 inset-x-3 flex items-end justify-between gap-2">
+                  <span className="font-mono tabular-nums text-xs font-bold text-[#85E62E]">
+                    #{String(idx + 1).padStart(2, '0')}
+                  </span>
+                  <span className="w-8 h-8 rounded-lg bg-[#6BBF1A] group-hover:bg-[#84DF2C] text-[#061104] flex items-center justify-center shrink-0 shadow-md">
+                    <Play className="w-4 h-4 fill-current" />
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 text-xs text-amber-200/90">
+                    <CatIcon className={`w-3.5 h-3.5 shrink-0 ${meta.colorClass}`} />
+                    <span className="truncate">{meta.label}</span>
+                    {vid.sector && (
+                      <>
+                        <span aria-hidden="true" className="text-slate-500">·</span>
+                        <span className="text-slate-300 truncate">{vid.sector}</span>
+                      </>
+                    )}
+                  </div>
+                  <h4 className="font-display text-sm font-bold text-white line-clamp-2 leading-snug">
+                    {vid.title}
+                  </h4>
+                  {vid.description && (
+                    <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">
+                      {vid.description}
+                    </p>
+                  )}
+                </div>
+
+                <div className="pt-2 border-t border-white/8 flex items-center justify-between text-xs">
+                  <span className={isCurrent ? 'text-[#85E62E] font-semibold' : 'text-slate-300'}>
+                    {isCurrent ? 'En emisión ahora' : 'Reproducir video'}
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {vid.sourceType === 'uploaded'
+                      ? 'Video local'
+                      : vid.sourceType === 'youtube'
+                        ? 'YouTube'
+                        : vid.sourceType === 'facebook'
+                          ? 'Facebook'
+                          : vid.sourceType === 'tiktok'
+                            ? 'TikTok'
+                            : 'Video HD'}
+                  </span>
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+};
