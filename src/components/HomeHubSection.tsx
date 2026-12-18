@@ -28,20 +28,8 @@ import {
 } from '../types/tv';
 import { ARTWORK_ASSETS, resolveBundledAssetUrl } from '../lib/defaultChannels';
 import { useResolvedMediaUrl } from '../lib/mediaStorage';
+import { useHeroTheme } from '../lib/seasonalTheme';
 import { ChannelCoverArtwork } from './ChannelCoverArtwork';
-
-type HeroBackdropTheme = 'navidad' | 'remote';
-const HERO_THEME_STORAGE_KEY = 'majaguas_tv_hero_theme_v1';
-
-function readHeroTheme(): HeroBackdropTheme {
-  try {
-    const saved = localStorage.getItem(HERO_THEME_STORAGE_KEY);
-    if (saved === 'navidad' || saved === 'remote') return saved;
-  } catch {
-    // Ignore storage errors
-  }
-  return 'navidad';
-}
 
 interface HomeHubSectionProps {
   viewerName: string;
@@ -176,21 +164,12 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
   onOpenMovie,
   onOpenRadio,
 }) => {
-  const [heroTheme, setHeroTheme] = useState<HeroBackdropTheme>(() => readHeroTheme());
+  const [heroTheme, selectHeroTheme] = useHeroTheme();
   const channelsRailRef = useRef<HTMLDivElement | null>(null);
   const companyRailRef = useRef<HTMLDivElement | null>(null);
   const eventsRailRef = useRef<HTMLDivElement | null>(null);
   const moviesRailRef = useRef<HTMLDivElement | null>(null);
   const radioRailRef = useRef<HTMLDivElement | null>(null);
-
-  const selectHeroTheme = (theme: HeroBackdropTheme) => {
-    setHeroTheme(theme);
-    try {
-      localStorage.setItem(HERO_THEME_STORAGE_KEY, theme);
-    } catch {
-      // Ignore storage errors
-    }
-  };
 
   const scrollRail = (ref: React.RefObject<HTMLDivElement | null>, direction: -1 | 1) => {
     const el = ref.current;

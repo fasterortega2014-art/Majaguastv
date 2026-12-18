@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ARTWORK_ASSETS, BRAND_LOGO_PATH } from '../lib/defaultChannels';
+import { ARTWORK_ASSETS } from '../lib/defaultChannels';
+import { MajaguasLogo } from './MajaguasLogo';
 
 const SPLASH_SESSION_KEY = 'majaguas_tv_splash_seen_v1';
 const SPLASH_HOLD_MS = 1350;
@@ -16,7 +17,6 @@ interface SplashScreenProps {
  */
 export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
   const [fadingOut, setFadingOut] = useState(false);
-  const [logoError, setLogoError] = useState(false);
 
   useEffect(() => {
     const prefersReduced =
@@ -85,19 +85,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
 
       {/* Brand Mark + Clean Unboxed Tagline */}
       <div className="relative z-10 flex flex-col items-center text-center max-w-md w-full splash-logo-anim">
-        {!logoError ? (
-          <img
-            src={BRAND_LOGO_PATH}
-            alt="Majaguas.net16 C.A"
-            referrerPolicy="no-referrer"
-            onError={() => setLogoError(true)}
-            className="h-24 sm:h-28 w-auto object-contain drop-shadow-[0_12px_36px_rgba(0,0,0,0.85)]"
+        <div className="pt-4">
+          <MajaguasLogo
+            imgClassName="h-24 sm:h-28 w-auto object-contain drop-shadow-[0_12px_36px_rgba(0,0,0,0.85)]"
+            fallbackClassName="font-display text-4xl font-bold tracking-tight text-white"
           />
-        ) : (
-          <span className="font-display text-4xl font-bold tracking-tight text-white">
-            Majaguas<span className="text-[#85E62E]">.net16</span>
-          </span>
-        )}
+        </div>
 
         <p className="mt-5 font-display text-base sm:text-lg font-semibold tracking-wide text-white">
           Televisión por Fibra Óptica

@@ -64,6 +64,7 @@ import { RadioSection } from './RadioSection';
 import { CommunityEventsSection } from './CommunityEventsSection';
 import { CompanyChannelSection } from './CompanyChannelSection';
 import { HomeHubSection } from './HomeHubSection';
+import { MajaguasLogo } from './MajaguasLogo';
 import { LiveBroadcastOverlay } from './LiveBroadcastOverlay';
 import { PWAInstallButton } from './PWAInstallButton';
 import { focusFirstInteractiveElement } from '../hooks/useGlobalSpatialNavigation';
@@ -884,21 +885,12 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               setChannelDrawerOpen(false);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="tv-focus inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer rounded-lg py-1"
+            className="tv-focus inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer rounded-lg py-1.5"
           >
-            {!logoError ? (
-              <img
-                src={BRAND_LOGO_PATH}
-                alt="Majaguas.net16 C.A"
-                referrerPolicy="no-referrer"
-                onError={() => setLogoError(true)}
-                className="h-10 md:h-11 w-auto object-contain drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]"
-              />
-            ) : (
-              <span className="font-display text-lg font-bold tracking-tight text-white">
-                Majaguas<span className="text-[#85E62E]">.net16</span>
-              </span>
-            )}
+            <MajaguasLogo
+              imgClassName="h-10 md:h-11 w-auto object-contain drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]"
+              fallbackClassName="font-display text-lg font-bold tracking-tight text-white"
+            />
           </button>
 
           {/* Zone 2: Clean Single-Line Typography Nav Links with Pro Icons */}
@@ -1123,14 +1115,10 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                 {/* Drawer Header with Transparent Majaguas Branding */}
                 <div className="px-5 py-4 border-b border-amber-200/14 flex items-center justify-between gap-3 bg-gradient-to-r from-[#0C1D14]/90 via-[#09150F]/80 to-black/45">
                   <div className="flex items-center gap-3 min-w-0">
-                    {!logoError && (
-                      <img
-                        src={BRAND_LOGO_PATH}
-                        alt="Majaguas.net16"
-                        referrerPolicy="no-referrer"
-                        className="h-9 w-auto object-contain shrink-0 drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]"
-                      />
-                    )}
+                    <MajaguasLogo
+                      imgClassName="h-9 w-auto object-contain shrink-0 drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]"
+                      fallbackClassName="font-display text-sm font-bold text-white"
+                    />
                     <div className="min-w-0">
                       <h2 className="font-display text-lg font-bold text-white leading-tight truncate">
                         Canales en Vivo

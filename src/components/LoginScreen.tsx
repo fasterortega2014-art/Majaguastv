@@ -20,7 +20,8 @@ import {
   FIREBASE_PROJECT_ID,
 } from '../lib/firebase';
 import { submitSelfRegistrationRequest } from '../lib/tvService';
-import { ARTWORK_ASSETS, BRAND_LOGO_PATH } from '../lib/defaultChannels';
+import { ARTWORK_ASSETS } from '../lib/defaultChannels';
+import { MajaguasLogo } from './MajaguasLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface LoginScreenProps {
@@ -457,20 +458,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
           {/* Left Column: Welcome Banner (or docked Smart TV Keyboard on horizontal TV screens) */}
           <div className="md:col-span-6 flex flex-col justify-center space-y-4 lg:space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex items-center">
-                {!logoError ? (
-                  <img
-                    src={BRAND_LOGO_PATH}
-                    alt="Majaguas.net16 C.A"
-                    referrerPolicy="no-referrer"
-                    onError={() => setLogoError(true)}
-                    className="h-11 md:h-13 lg:h-16 w-auto object-contain drop-shadow-[0_6px_24px_rgba(0,0,0,0.75)]"
-                  />
-                ) : (
-                  <span className="font-display text-2xl lg:text-3xl font-bold text-white tracking-tight drop-shadow">
-                    Majaguas<span className="text-[#85E62E]">.net16 C.A</span>
-                  </span>
-                )}
+              <div className="inline-flex items-center pt-2">
+                <MajaguasLogo
+                  imgClassName="h-11 md:h-13 lg:h-16 w-auto object-contain drop-shadow-[0_6px_24px_rgba(0,0,0,0.75)]"
+                  fallbackClassName="font-display text-2xl lg:text-3xl font-bold text-white tracking-tight drop-shadow"
+                />
               </div>
               <PWAInstallButton compact />
             </div>
