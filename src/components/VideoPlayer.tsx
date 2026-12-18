@@ -4,6 +4,8 @@ import {
   Maximize,
   Minimize,
   Star,
+  ChevronUp,
+  ChevronDown,
   RefreshCw,
   Tv,
   Lock,
@@ -43,7 +45,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   viewerPlan,
   isFavorite,
   onToggleFavorite,
+  onPrevChannel,
+  onNextChannel,
   onOpenGuide,
+  onOpenChannelList,
   controlsVisible = true,
   onUserActivity,
   edgeToEdge = false,
@@ -51,6 +56,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(true);
   const [autoplayMuted, setAutoplayMuted] = useState(false);
@@ -293,12 +299,49 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     );
   }
 
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY, time: Date.now() };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    const elapsed = Date.now() - start.time;
+    if (elapsed > 650) return;
+
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+
+    // Swipe Up / Down -> Next / Previous channel
+    if (absY > 55 && absY > absX * 1.25) {
+      if (dy < 0) {
+        onNextChannel();
+      } else {
+        onPrevChannel();
+      }
+      return;
+    }
+
+    // Swipe Right -> Open quick channel drawer
+    if (dx > 65 && absX > absY * 1.35 && onOpenChannelList) {
+      onOpenChannelList();
+    }
+  };
+
   return (
     <div
       ref={containerRef}
       onMouseMove={onUserActivity}
       onClick={onUserActivity}
       onFocusCapture={onUserActivity}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
       className={`relative w-full overflow-hidden bg-black select-none ${
         edgeToEdge
           ? 'h-screen w-screen rounded-none border-0'
@@ -441,8 +484,36 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             </p>
           </div>
 
-          {/* Right: Clean Compact Action Controls (Quality/Eco, Save Favorite, EPG Guide, Fullscreen) */}
+          {/* Right: Clean Compact Action Controls (Touch-only CH-/CH+ + Quality/Eco, Save Favorite, EPG Guide, Fullscreen) */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Compact CH-/CH+ shown ONLY on mobile/tablet touch screens (hidden on Smart TV & desktop) */}
+            <div className="flex lg:hidden items-center gap-1.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPrevChannel();
+                }}
+                aria-label="Canal anterior"
+                className="tv-focus h-10 px-3 rounded-lg bg-white/12 hover:bg-white/22 border border-white/10 text-white text-xs font-mono font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer backdrop-blur-md"
+              >
+                <ChevronDown className="w-4 h-4" />
+                <span>CH-</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onNextChannel();
+                }}
+                aria-label="Canal siguiente"
+                className="tv-focus h-10 px-3 rounded-lg bg-white/12 hover:bg-white/22 border border-white/10 text-white text-xs font-mono font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer backdrop-blur-md"
+              >
+                <span>CH+</span>
+                <ChevronUp className="w-4 h-4" />
+              </button>
+            </div>
+
             {autoplayMuted && streamState === 'playing' && !isLocked && (
               <button
                 type="button"
