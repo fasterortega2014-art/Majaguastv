@@ -35,6 +35,7 @@ import {
 interface CompanyChannelSectionProps {
   videos: CompanyVideo[];
   isAdmin?: boolean;
+  initialVideoId?: string | null;
   onOpenAdminUpload?: () => void;
 }
 
@@ -209,11 +210,20 @@ const CompanyVideoCardCover: React.FC<CompanyVideoCardCoverProps> = ({ coverUrl,
 export const CompanyChannelSection: React.FC<CompanyChannelSectionProps> = ({
   videos,
   isAdmin = false,
+  initialVideoId,
   onOpenAdminUpload,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<'Todos' | CompanyVideoCategory>('Todos');
-  const [activeId, setActiveId] = useState<string>(() => videos[0]?.id || '');
+  const [activeId, setActiveId] = useState<string>(
+    () => (initialVideoId && videos.some((v) => v.id === initialVideoId) ? initialVideoId : videos[0]?.id || '')
+  );
   const [autoAdvance, setAutoAdvance] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (initialVideoId && videos.some((v) => v.id === initialVideoId)) {
+      setActiveId(initialVideoId);
+    }
+  }, [initialVideoId, videos]);
 
   useEffect(() => {
     if (videos.length === 0) {

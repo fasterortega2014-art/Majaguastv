@@ -15,6 +15,7 @@ import { SocialLiveStage } from './SocialLiveStage';
 
 interface CommunityEventsSectionProps {
   events: CommunityEvent[];
+  initialEventId?: string | null;
 }
 
 const STATUS_META = {
@@ -23,11 +24,22 @@ const STATUS_META = {
   replay: { label: 'Repetición', color: 'text-[#85E62E]' },
 } as const;
 
-export const CommunityEventsSection: React.FC<CommunityEventsSectionProps> = ({ events }) => {
+export const CommunityEventsSection: React.FC<CommunityEventsSectionProps> = ({
+  events,
+  initialEventId,
+}) => {
   const [selectedCategory, setSelectedCategory] = useState<'Todos' | EventCategory>('Todos');
-  const [activeEventId, setActiveEventId] = useState<string>(events[0]?.id || '');
+  const [activeEventId, setActiveEventId] = useState<string>(
+    () => (initialEventId && events.some((e) => e.id === initialEventId) ? initialEventId : events[0]?.id || '')
+  );
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (initialEventId && events.some((e) => e.id === initialEventId)) {
+      setActiveEventId(initialEventId);
+    }
+  }, [initialEventId, events]);
 
   useEffect(() => {
     if (events.length === 0) {

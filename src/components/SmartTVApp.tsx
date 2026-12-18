@@ -37,6 +37,7 @@ import {
   Radio,
   UserCircle,
   Building2,
+  Home,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -62,6 +63,7 @@ import { AdminPanel, type AdminTab } from './AdminPanel';
 import { RadioSection } from './RadioSection';
 import { CommunityEventsSection } from './CommunityEventsSection';
 import { CompanyChannelSection } from './CompanyChannelSection';
+import { HomeHubSection } from './HomeHubSection';
 import { LiveBroadcastOverlay } from './LiveBroadcastOverlay';
 import { PWAInstallButton } from './PWAInstallButton';
 import { focusFirstInteractiveElement } from '../hooks/useGlobalSpatialNavigation';
@@ -72,6 +74,7 @@ import {
 } from '../lib/bandwidthManager';
 
 type NavSection =
+  | 'home'
   | 'live'
   | 'company'
   | 'events'
@@ -94,8 +97,9 @@ const NAV_SECTION_META: Record<
   NavSection,
   { Icon: React.ComponentType<{ className?: string }>; colorClass: string }
 > = {
-  live: { Icon: Tv, colorClass: 'text-[#85E62E]' },
-  company: { Icon: Building2, colorClass: 'text-emerald-400' },
+  home: { Icon: Home, colorClass: 'text-[#85E62E]' },
+  live: { Icon: Tv, colorClass: 'text-emerald-300' },
+  company: { Icon: Building2, colorClass: 'text-teal-300' },
   events: { Icon: Video, colorClass: 'text-rose-400' },
   movies: { Icon: Clapperboard, colorClass: 'text-violet-400' },
   radio: { Icon: Radio, colorClass: 'text-amber-300' },
@@ -200,7 +204,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         return 'admin';
       }
     }
-    return 'live';
+    return 'home';
   });
   const [adminInitialTab, setAdminInitialTab] = useState<AdminTab | undefined>(undefined);
   const [selectedCategory, setSelectedCategory] = useState<'Todos' | ChannelCategory>('Todos');
@@ -208,6 +212,9 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const [epgSearch, setEpgSearch] = useState('');
   const [selectedGenre, setSelectedGenre] = useState<'Todas' | MovieGenre>('Todas');
   const [activeMovieId, setActiveMovieId] = useState<string | null>(null);
+  const [selectedCompanyVideoId, setSelectedCompanyVideoId] = useState<string | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [selectedRadioId, setSelectedRadioId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [currentChannelId, setCurrentChannelId] = useState<string>(
     () => readSavedChannelId() || channels[0]?.id || ''
@@ -627,8 +634,8 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   ]);
 
   // Unified Back Action Handler:
-  // Closes open drawer / movie / secondary section / HUD first;
-  // Once on root Live TV screen, requires pressing Back TWICE within 2.5s to exit.
+  // Closes open drawer / movie / live HUD / secondary section first;
+  // Once on root Inicio screen, requires pressing Back TWICE within 2.5s to exit.
   const handleBackAction = useCallback((): 'handled' | 'exit' => {
     if (channelDrawerOpen) {
       setChannelDrawerOpen(false);
@@ -639,12 +646,13 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
       setActiveMovieId(null);
       return 'handled';
     }
-    if (section !== 'live') {
-      setSection('live');
+    if (section === 'live' && hudVisible) {
+      setHudVisible(false);
       return 'handled';
     }
-    if (hudVisible) {
-      setHudVisible(false);
+    if (section !== 'home') {
+      setSection('home');
+      window.scrollTo({ top: 0, behavior: 'auto' });
       return 'handled';
     }
 
@@ -761,6 +769,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
 
   const navItems: { id: NavSection; label: string }[] = session.isAdmin
     ? [
+        { id: 'home', label: 'Inicio' },
         { id: 'live', label: 'En Vivo' },
         { id: 'company', label: 'Canal 16' },
         { id: 'events', label: 'Eventos' },
@@ -770,6 +779,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         { id: 'admin', label: 'Panel ISP' },
       ]
     : [
+        { id: 'home', label: 'Inicio' },
         { id: 'live', label: 'En Vivo' },
         { id: 'company', label: 'Canal 16' },
         { id: 'events', label: 'Eventos' },
@@ -788,6 +798,21 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
       }).format(new Date(clockTick)),
     [clockTick]
   );
+
+  // Realistic 60-minute broadcast slot window & progress for the Cable-Box Zapping OSD
+  const programSlotProgress = useMemo(() => {
+    const now = new Date(clockTick);
+    const mins = now.getMinutes();
+    const start = new Date(now);
+    start.setMinutes(0, 0, 0);
+    const end = new Date(start.getTime() + 60 * 60 * 1000);
+    const fmt = new Intl.DateTimeFormat('es-VE', { hour: '2-digit', minute: '2-digit' });
+    return {
+      percent: Math.max(4, Math.min(98, Math.round((mins / 60) * 100))),
+      startLabel: fmt.format(start),
+      endLabel: fmt.format(end),
+    };
+  }, [clockTick]);
 
   const daysUntilExpiry = useMemo(
     () => (session.isAdmin ? null : getDaysUntilExpiry(session.expiresAt)),
@@ -855,8 +880,9 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
           <button
             type="button"
             onClick={() => {
-              setSection('live');
+              setSection('home');
               setChannelDrawerOpen(false);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             className="tv-focus inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer rounded-lg py-1"
           >
@@ -965,34 +991,97 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         </div>
       )}
 
-      {/* Quick Broadcast Channel Zap Banner (flashes on CH+/CH- or Arrow Up/Down) */}
+      {/* Modern Cable-Box Bottom Zapping OSD Banner (auto-hides smoothly in 3.2s) */}
       {isLiveFullscreen && zapBannerChannel && !channelDrawerOpen && (
         <div
+          key={zapBannerChannel.id}
           aria-live="polite"
-          className="fixed top-6 right-6 z-50 max-w-md rounded-2xl bg-[#07110E]/86 backdrop-blur-2xl border border-emerald-400/45 px-5 py-3.5 shadow-[0_18px_50px_rgba(0,0,0,0.8)] pointer-events-none flex items-center gap-4"
+          className="fixed bottom-6 inset-x-4 sm:inset-x-8 z-50 max-w-4xl mx-auto pointer-events-none osd-enter-anim"
         >
-          <div className="w-28 h-16 rounded-lg overflow-hidden bg-[#0E1C17] border border-amber-200/25 shrink-0 shadow-md">
-            <ChannelCoverArtwork channel={zapBannerChannel} variant="banner" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-mono tabular-nums font-bold text-emerald-400 text-sm">
-                CH {String(zapBannerChannel.number).padStart(3, '0')}
-              </span>
-              <span aria-hidden="true" className="text-slate-500">
-                ·
-              </span>
-              <span className="text-amber-200/90 truncate">{zapBannerChannel.category}</span>
-              <span aria-hidden="true" className="text-slate-500">
-                ·
-              </span>
-              <span className="font-mono text-slate-300">{zapBannerChannel.quality}</span>
+          <div className="rounded-2xl bg-[#06110D]/90 backdrop-blur-2xl border border-amber-200/22 shadow-[0_22px_65px_rgba(0,0,0,0.88)] overflow-hidden">
+            {/* Subtle top emerald-to-gold broadcast accent line */}
+            <div className="h-0.5 w-full bg-gradient-to-r from-[#6BBF1A] via-[#85E62E] to-amber-300" />
+
+            <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
+              {/* Left: Channel Network Emblem + Large CH Number */}
+              <div className="flex items-center gap-3.5 shrink-0">
+                <div className="w-24 sm:w-28 h-14 sm:h-16 rounded-xl overflow-hidden bg-[#0E1C17] border border-amber-200/22 shadow-md shrink-0">
+                  <ChannelCoverArtwork channel={zapBannerChannel} variant="banner" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[10px] font-semibold text-amber-200/80 tracking-wide">
+                    CANAL
+                  </span>
+                  <span className="font-mono tabular-nums text-3xl sm:text-4xl font-extrabold text-[#85E62E] leading-none tracking-tight">
+                    {String(zapBannerChannel.number).padStart(3, '0')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Center: Channel Name, Quality Profile, Current Program, Live Progress & Up Next */}
+              <div className="min-w-0 flex-1 space-y-1.5 sm:border-l sm:border-white/10 sm:pl-5">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="font-display text-lg sm:text-xl font-bold text-white truncate leading-tight">
+                    {zapBannerChannel.name}
+                  </h2>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {favoriteIds.includes(zapBannerChannel.id) && (
+                      <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                    )}
+                    <span className="font-mono tabular-nums text-sm sm:text-base font-semibold text-amber-200">
+                      {currentClock}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-300">
+                  <span className="text-amber-200/95 font-medium">{zapBannerChannel.category}</span>
+                  <span aria-hidden="true" className="text-slate-500">·</span>
+                  <span className="font-mono text-white font-semibold">{zapBannerChannel.quality}</span>
+                  <span aria-hidden="true" className="text-slate-500">·</span>
+                  <span className="text-[#85E62E] font-medium">
+                    {QUALITY_PROFILES[qualityMode].shortLabel}
+                  </span>
+                  {zapBannerChannel.programSchedule && (
+                    <>
+                      <span aria-hidden="true" className="text-slate-500">·</span>
+                      <span className="text-slate-400">{zapBannerChannel.programSchedule}</span>
+                    </>
+                  )}
+                </div>
+
+                <p className="text-sm font-semibold text-white truncate">
+                  {zapBannerChannel.currentProgram || 'Transmisión en Vivo'}
+                </p>
+
+                {/* Broadcast Program Progress Bar */}
+                <div className="flex items-center gap-2.5 pt-0.5">
+                  <span className="font-mono tabular-nums text-[10px] text-slate-400 shrink-0">
+                    {programSlotProgress.startLabel}
+                  </span>
+                  <div className="flex-1 h-1.5 rounded-full bg-white/12 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#6BBF1A] via-[#85E62E] to-amber-300"
+                      style={{ width: `${programSlotProgress.percent}%` }}
+                    />
+                  </div>
+                  <span className="font-mono tabular-nums text-[10px] text-slate-400 shrink-0">
+                    {programSlotProgress.endLabel}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 text-xs text-slate-400 pt-0.5">
+                  <p className="truncate">
+                    {zapBannerChannel.nextProgram
+                      ? `A continuación: ${zapBannerChannel.nextProgram}`
+                      : 'Señal por Fibra · Majaguas.net16 C.A'}
+                  </p>
+                  <span className="hidden md:inline font-mono text-[11px] text-slate-400/90 shrink-0">
+                    ↑↓ Cambiar · OK Lista
+                  </span>
+                </div>
+              </div>
             </div>
-            <p className="font-display text-lg font-bold text-white truncate leading-tight mt-0.5">
-              {zapBannerChannel.name}
-            </p>
-            <p className="text-xs text-slate-300 truncate">{zapBannerChannel.currentProgram}</p>
-            <p className="text-[11px] font-mono tabular-nums text-slate-400 mt-0.5">{currentClock}</p>
           </div>
         </div>
       )}
@@ -1208,6 +1297,52 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
           ref={mainRef}
           className="relative z-10 flex-1 w-full max-w-[1440px] mx-auto px-5 md:px-10 py-6 md:py-8"
         >
+          {/* VIEW 0: NETFLIX-STYLE INICIO HOME HUB */}
+          {section === 'home' && (
+            <HomeHubSection
+              viewerName={session.displayName}
+              viewerPlan={session.plan}
+              activeChannel={activeChannel}
+              channels={playableChannels}
+              favoriteIds={favoriteIds}
+              watchHistory={watchHistory}
+              companyVideos={playableCompanyVideos}
+              events={playableEvents}
+              movies={playableMovies}
+              radios={playableRadios}
+              onSelectChannel={(ch) => selectChannel(ch, { jumpToLive: true })}
+              onOpenLiveTv={() => {
+                setSection('live');
+                setChannelDrawerOpen(false);
+                window.scrollTo({ top: 0, behavior: 'auto' });
+              }}
+              onOpenGuide={() => {
+                setSection('epg');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onOpenCompanyVideo={(videoId) => {
+                setSelectedCompanyVideoId(videoId || null);
+                setSection('company');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onOpenEvent={(eventId) => {
+                setSelectedEventId(eventId || null);
+                setSection('events');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onOpenMovie={(movieId) => {
+                setActiveMovieId(movieId || null);
+                setSection('movies');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onOpenRadio={(stationId) => {
+                setSelectedRadioId(stationId || null);
+                setSection('radio');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          )}
+
           {/* VIEW 1B: VOD MOVIES CATALOG & PLAYER */}
           {section === 'movies' && (
             <div className="space-y-8">
@@ -1781,16 +1916,21 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
           )}
 
           {/* VIEW 4B: PORTUGUESA & LLANERA FM RADIO */}
-          {section === 'radio' && <RadioSection stations={playableRadios} />}
+          {section === 'radio' && (
+            <RadioSection stations={playableRadios} initialStationId={selectedRadioId} />
+          )}
 
           {/* VIEW 4C: COMMUNITY LIVE EVENTS (YOUTUBE, FACEBOOK, TIKTOK, HLS) */}
-          {section === 'events' && <CommunityEventsSection events={playableEvents} />}
+          {section === 'events' && (
+            <CommunityEventsSection events={playableEvents} initialEventId={selectedEventId} />
+          )}
 
           {/* VIEW 4D: CANAL 16 MAJAGUAS.NET16 CORPORATE CHANNEL */}
           {section === 'company' && (
             <CompanyChannelSection
               videos={playableCompanyVideos}
               isAdmin={session.isAdmin}
+              initialVideoId={selectedCompanyVideoId}
               onOpenAdminUpload={() => {
                 setAdminInitialTab('company');
                 setSection('admin');

@@ -22,6 +22,7 @@ import { ARTWORK_ASSETS, BRAND_LOGO_PATH } from '../lib/defaultChannels';
 
 interface RadioSectionProps {
   stations: RadioStation[];
+  initialStationId?: string | null;
 }
 
 const LAST_RADIO_STORAGE_KEY = 'majaguas_tv_last_radio_v1';
@@ -47,9 +48,16 @@ function readSavedRadioId(): string {
   }
 }
 
-export const RadioSection: React.FC<RadioSectionProps> = ({ stations }) => {
+export const RadioSection: React.FC<RadioSectionProps> = ({ stations, initialStationId }) => {
   const [selectedGenre, setSelectedGenre] = useState<'Todas' | RadioGenre>('Todas');
-  const [activeId, setActiveId] = useState<string>(() => readSavedRadioId() || stations[0]?.id || '');
+  const [activeId, setActiveId] = useState<string>(
+    () =>
+      (initialStationId && stations.some((s) => s.id === initialStationId)
+        ? initialStationId
+        : readSavedRadioId()) ||
+      stations[0]?.id ||
+      ''
+  );
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -57,6 +65,12 @@ export const RadioSection: React.FC<RadioSectionProps> = ({ stations }) => {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
+
+  useEffect(() => {
+    if (initialStationId && stations.some((s) => s.id === initialStationId)) {
+      setActiveId(initialStationId);
+    }
+  }, [initialStationId, stations]);
 
   // Keep active station valid when station list changes
   useEffect(() => {

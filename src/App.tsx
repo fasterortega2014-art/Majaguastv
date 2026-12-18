@@ -40,6 +40,7 @@ import type {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
 import { SmartTVApp } from './components/SmartTVApp';
+import { SplashScreen, shouldShowLaunchSplash } from './components/SplashScreen';
 import { useGlobalSpatialNavigation } from './hooks/useGlobalSpatialNavigation';
 import { useAutoUpdate } from './hooks/useAutoUpdate';
 
@@ -508,8 +509,11 @@ function SmartTVRoot() {
 }
 
 export default function App() {
+  const [splashVisible, setSplashVisible] = useState<boolean>(() => shouldShowLaunchSplash());
+
   return (
     <ErrorBoundary>
+      {splashVisible && <SplashScreen onComplete={() => setSplashVisible(false)} />}
       <SmartTVRoot />
     </ErrorBoundary>
   );
