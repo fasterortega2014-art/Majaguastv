@@ -635,7 +635,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
       {/* Slim Smart TV Cinema Header (always visible for embeds or theaterMode so controls fit 100% on TV) */}
       {(theaterMode || isEmbedPlayer) && (
         <div
-          className={`z-30 flex items-center justify-between gap-3 px-3 sm:px-5 h-12 sm:h-14 shrink-0 bg-[#07110E]/95 border-b border-white/10 transition-opacity duration-200 ${
+          className={`z-30 flex items-center justify-between gap-3 px-4 sm:px-6 h-14 sm:h-16 shrink-0 bg-[#07110E]/96 border-b border-white/10 transition-opacity duration-200 ${
             !isEmbedPlayer && !showOverlayBar && theaterMode ? 'opacity-0 pointer-events-none absolute inset-x-0 top-0' : 'opacity-100'
           }`}
         >
@@ -644,7 +644,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="tv-focus inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                className="tv-focus inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 shrink-0" />
                 <span>Volver</span>
@@ -658,17 +658,18 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
                 {movie.genre} · <span className="font-mono tabular-nums">{movie.year}</span> ·{' '}
                 <span className="font-mono tabular-nums">{movie.durationMin} min</span> ·{' '}
                 <span className="font-mono">{movie.quality}</span>
+                {vodEmbed?.providerLabel ? ` · ${vodEmbed.providerLabel}` : ''}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             {!isLocked && isEmbedPlayer && (
               <button
                 type="button"
                 data-tv-autofocus="true"
                 onClick={triggerEmbedPlay}
-                className="tv-focus inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
+                className="tv-focus inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                 <span>
@@ -676,7 +677,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
                     ? isPlaying
                       ? 'Pausar / Reproducir'
                       : 'Reproducir'
-                    : 'Controlar Video'}
+                    : 'Ir al Video'}
                 </span>
               </button>
             )}
@@ -684,12 +685,21 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
               type="button"
               onClick={toggleFullscreen}
               aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
-              className="tv-focus inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium whitespace-nowrap cursor-pointer"
+              className="tv-focus inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium whitespace-nowrap cursor-pointer"
             >
               {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
               <span className="hidden sm:inline">{isFullscreen ? 'Salir' : 'Pantalla Completa'}</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Honest one-line remote guidance strictly for Google Drive embeds (cross-origin Drive player blocks remote autoplay) */}
+      {!isLocked && vodEmbed?.providerId === 'gdrive' && (
+        <div className="shrink-0 bg-[#0D1B16] border-b border-amber-300/20 px-4 sm:px-6 py-1.5 text-[11px] sm:text-xs text-amber-200/95 flex items-center justify-between gap-3">
+          <span className="truncate">
+            Reproductor de Google Drive: usa el cursor/mouse sobre el botón Play central. Para Play automático con el control del TV usa enlace directo .mp4 o YouTube.
+          </span>
         </div>
       )}
 

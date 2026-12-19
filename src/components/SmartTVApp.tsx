@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Search,
   Star,
@@ -1398,22 +1399,25 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                 </div>
               </div>
 
-              {/* Active Movie Player — Full-Viewport Smart TV Cinema Theater */}
-              {activeMovie && (
-                <div
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label={`Reproductor de ${activeMovie.title}`}
-                  className="fixed inset-0 z-50 bg-black flex flex-col h-[100dvh] w-screen overflow-hidden"
-                >
-                  <VodPlayer
-                    movie={activeMovie}
-                    viewerPlan={session.plan}
-                    theaterMode
-                    onClose={() => setActiveMovieId(null)}
-                  />
-                </div>
-              )}
+              {/* Active Movie Player — Full-Viewport Smart TV Cinema Theater (portaled above header z-40) */}
+              {activeMovie &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={`Reproductor de ${activeMovie.title}`}
+                    className="fixed inset-0 z-[100] bg-black flex flex-col w-screen h-screen h-[100dvh] overflow-hidden"
+                  >
+                    <VodPlayer
+                      movie={activeMovie}
+                      viewerPlan={session.plan}
+                      theaterMode
+                      onClose={() => setActiveMovieId(null)}
+                    />
+                  </div>,
+                  document.body
+                )}
 
               {/* Featured Cinema Spotlight (when browsing catalog without active player) */}
               {!activeMovie && !movieSearch.trim() && filteredMovies.length > 0 && (() => {

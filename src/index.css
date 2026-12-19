@@ -50,9 +50,15 @@
   z-index: 20;
 }
 
-:where(button, a[href], [role="button"], [tabindex]:not([tabindex="-1"])):focus,
-:where(button, a[href], [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
+:where(button, a[href], [role="button"], [tabindex]:not([tabindex="-1"]):not(iframe)):focus,
+:where(button, a[href], [role="button"], [tabindex]:not([tabindex="-1"]):not(iframe)):focus-visible {
   transform: scale(1.05);
+}
+
+iframe:focus,
+iframe:focus-visible {
+  transform: none;
+  box-shadow: inset 0 0 0 3px #34d399;
 }
 
 :where(input, select, textarea):focus,
