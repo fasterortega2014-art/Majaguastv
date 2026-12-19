@@ -1,8 +1,25 @@
-import type { MinimalApiRequest, MinimalApiResponse } from './subtitleService.ts';
+export interface MinimalApiRequest {
+  method?: string;
+  url?: string;
+  query?: Record<string, unknown>;
+  body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
+}
+
+export interface MinimalApiResponse {
+  statusCode?: number;
+  status?(code: number): MinimalApiResponse;
+  setHeader(name: string, value: string): void;
+  json?(body: unknown): void;
+  send?(body: unknown): void;
+  end?(chunk?: unknown): void;
+}
 
 const GDRIVE_FILE_ID_REGEX = /^[a-zA-Z0-9_-]{10,80}$/;
-const MAX_RANGE_CHUNK_BYTES = 2_621_440; // 2.5 MB per ranged chunk (safe for Express & Vercel serverless)
-const FETCH_TIMEOUT_MS = 12_000;
+const MAX_RANGE_CHUNK_BYTES = 2_621_440; // 2.5 MB per ranged chunk (safe for Express & Vercel serverless 4.5 MB limit)
+const MAX_UPSTREAM_READ_BYTES = MAX_RANGE_CHUNK_BYTES + 65_536;
+const FETCH_TIMEOUT_MS = 14_000;
 const RESOLVED_CACHE_TTL_MS = 8 * 60_000;
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQ = 180; // Range requests during movie streaming can fire several times per minute
@@ -20,6 +37,66 @@ interface CachedDriveTarget {
 
 const resolvedTargetCache = new Map<string, CachedDriveTarget>();
 const rateBuckets = new Map<string, number[]>();
+
+function sendJsonResponse(res: MinimalApiResponse, statusCode: number, body: Record<string, unknown>): void {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (typeof res.status === 'function' && typeof res.json === 'function') {
+    const target = res.status(statusCode);
+    if (typeof target.json === 'function') {
+      target.json(body);
+      return;
+    }
+  }
+  res.statusCode = statusCode;
+  if (typeof res.end === 'function') {
+    res.end(JSON.stringify(body));
+  } else if (typeof res.send === 'function') {
+    res.send(JSON.stringify(body));
+  }
+}
+
+function sendBinaryResponse(res: MinimalApiResponse, statusCode: number, chunk: Buffer, isHead: boolean): void {
+  if (isHead) {
+    if (typeof res.status === 'function') {
+      res.status(statusCode);
+    } else {
+      res.statusCode = statusCode;
+    }
+    if (typeof res.end === 'function') {
+      res.end();
+    } else if (typeof res.send === 'function') {
+      res.send('');
+    }
+    return;
+  }
+  if (typeof res.status === 'function' && typeof res.send === 'function') {
+    const target = res.status(statusCode);
+    if (typeof target.send === 'function') {
+      target.send(chunk);
+      return;
+    }
+  }
+  res.statusCode = statusCode;
+  if (typeof res.end === 'function') {
+    res.end(chunk);
+  }
+}
+
+function readQueryParam(req: MinimalApiRequest, key: string): string {
+  if (req.query && req.query[key] !== undefined) {
+    const val = req.query[key];
+    if (Array.isArray(val)) return typeof val[0] === 'string' ? val[0] : '';
+    if (typeof val === 'string') return val;
+  }
+  try {
+    const parsed = new URL(req.url || '/', 'http://localhost');
+    return parsed.searchParams.get(key) || '';
+  } catch {
+    return '';
+  }
+}
 
 function getClientIp(req: MinimalApiRequest): string {
   const forwarded = req.headers?.['x-forwarded-for'];
@@ -64,24 +141,70 @@ function isAllowedGoogleDownloadUrl(rawUrl: string): boolean {
   }
 }
 
-function buildConfirmedDownloadUrl(fileId: string, html: string): string | null {
-  // Parse hidden input fields from Google Drive's large-file virus-scan confirmation form
-  const uuidMatch = html.match(/name=["']uuid["']\s+value=["']([a-zA-Z0-9_-]{8,120})["']/i);
-  const confirmMatch = html.match(/name=["']confirm["']\s+value=["']([a-zA-Z0-9_-]{1,40})["']/i);
-  const atMatch = html.match(/name=["']at["']\s+value=["']([a-zA-Z0-9_:-]{6,160})["']/i);
+function extractHtmlAttribute(tag: string, attrName: string): string | null {
+  const regex = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
+  const match = tag.match(regex);
+  if (!match) return null;
+  return (match[1] ?? match[2] ?? match[3] ?? '').replace(/&amp;/g, '&').trim();
+}
 
-  if (!uuidMatch && !confirmMatch) {
-    return null;
+function buildConfirmedDownloadUrl(fileId: string, html: string): string | null {
+  // 1. Parse all <input> tags in any attribute order (handles confirm, uuid, at, export, id)
+  const params = new Map<string, string>();
+  const inputTags = html.match(/<input\b[^>]*>/gi) || [];
+  for (const tag of inputTags) {
+    const name = extractHtmlAttribute(tag, 'name')?.toLowerCase();
+    const value = extractHtmlAttribute(tag, 'value');
+    if (
+      name &&
+      value &&
+      (name === 'uuid' || name === 'confirm' || name === 'at' || name === 'id' || name === 'export')
+    ) {
+      if (/^[a-zA-Z0-9_:-]{1,200}$/.test(value)) {
+        params.set(name, value);
+      }
+    }
   }
 
-  const params = new URLSearchParams();
-  params.set('id', fileId);
-  params.set('export', 'download');
-  params.set('confirm', confirmMatch?.[1] || 't');
-  if (uuidMatch?.[1]) params.set('uuid', uuidMatch[1]);
-  if (atMatch?.[1]) params.set('at', atMatch[1]);
+  // Extract form action if present and allowlisted
+  let baseUrl = 'https://drive.usercontent.google.com/download';
+  const formMatch = html.match(/<form\b[^>]*id=["']download-form["'][^>]*>/i) || html.match(/<form\b[^>]*>/i);
+  if (formMatch) {
+    const action = extractHtmlAttribute(formMatch[0], 'action');
+    if (action && isAllowedGoogleDownloadUrl(action)) {
+      baseUrl = action.split('?')[0];
+    }
+  }
 
-  return `https://drive.usercontent.google.com/download?${params.toString()}`;
+  if (params.has('uuid') || params.has('confirm')) {
+    const query = new URLSearchParams();
+    query.set('id', fileId);
+    query.set('export', params.get('export') || 'download');
+    query.set('confirm', params.get('confirm') || 't');
+    const uuid = params.get('uuid');
+    if (uuid) query.set('uuid', uuid);
+    const at = params.get('at');
+    if (at) query.set('at', at);
+    return `${baseUrl}?${query.toString()}`;
+  }
+
+  // 2. Fallback: parse legacy <a id="uc-download-link" href="...">
+  const linkMatch = html.match(/<a\b[^>]*id=["']uc-download-link["'][^>]*>/i);
+  if (linkMatch) {
+    const href = extractHtmlAttribute(linkMatch[0], 'href');
+    if (href) {
+      try {
+        const resolved = new URL(href, 'https://drive.google.com').toString();
+        if (isAllowedGoogleDownloadUrl(resolved)) {
+          return resolved;
+        }
+      } catch {
+        // Ignore malformed href
+      }
+    }
+  }
+
+  return null;
 }
 
 function parseBoundedRange(rangeHeader: string | undefined): { start: number; end: number } {
@@ -103,11 +226,32 @@ function parseBoundedRange(rangeHeader: string | undefined): { start: number; en
   return { start, end };
 }
 
+function extractSafeCookieHeader(headers: Headers): string {
+  const setCookies =
+    typeof (headers as Headers & { getSetCookie?: () => string[] }).getSetCookie === 'function'
+      ? (headers as Headers & { getSetCookie: () => string[] }).getSetCookie()
+      : [];
+  if (setCookies.length === 0) {
+    const single = headers.get('set-cookie');
+    if (single) setCookies.push(single);
+  }
+  const pairs: string[] = [];
+  for (const raw of setCookies) {
+    const pair = raw.split(';')[0]?.trim();
+    if (pair && pair.includes('=') && pair.length < 240) {
+      pairs.push(pair);
+    }
+  }
+  return pairs.slice(0, 8).join('; ');
+}
+
 async function fetchDriveRange(
   startUrl: string,
-  rangeHeader: string
-): Promise<Response> {
+  rangeHeader: string,
+  cookieHeader?: string
+): Promise<{ response: Response; cookies: string }> {
   let currentUrl = startUrl;
+  let cookies = cookieHeader || '';
   for (let hop = 0; hop <= 4; hop += 1) {
     if (!isAllowedGoogleDownloadUrl(currentUrl)) {
       throw new Error('Blocked non-allowlisted upstream host');
@@ -116,24 +260,34 @@ async function fetchDriveRange(
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     let response: Response;
     try {
+      const reqHeaders: Record<string, string> = {
+        Range: rangeHeader,
+        'Accept-Encoding': 'identity',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      };
+      if (cookies) {
+        reqHeaders.Cookie = cookies;
+      }
       response = await fetch(currentUrl, {
         method: 'GET',
         redirect: 'manual',
         signal: controller.signal,
-        headers: {
-          Range: rangeHeader,
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        },
+        headers: reqHeaders,
       });
     } finally {
       clearTimeout(timer);
     }
 
+    const nextCookies = extractSafeCookieHeader(response.headers);
+    if (nextCookies) {
+      cookies = cookies ? `${cookies}; ${nextCookies}` : nextCookies;
+    }
+
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
       if (!location) {
-        return response;
+        return { response, cookies };
       }
       const nextUrl = new URL(location, currentUrl).toString();
       if (!isAllowedGoogleDownloadUrl(nextUrl)) {
@@ -143,10 +297,41 @@ async function fetchDriveRange(
       continue;
     }
 
-    return response;
+    return { response, cookies };
   }
 
   throw new Error('Too many upstream redirects');
+}
+
+async function readBoundedBuffer(response: Response, maxBytes: number): Promise<Buffer | null> {
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const ab = await response.arrayBuffer();
+    if (ab.byteLength > maxBytes) return null;
+    return Buffer.from(ab);
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // Ignore if already released/cancelled
+    }
+  }
+  return Buffer.concat(chunks, total);
 }
 
 /**
@@ -159,19 +344,19 @@ export async function handleGoogleDriveStream(
   res: MinimalApiResponse
 ): Promise<void> {
   if (req.method && req.method !== 'GET' && req.method !== 'HEAD') {
-    res.status(405).json({ error: 'Method not allowed' });
+    sendJsonResponse(res, 405, { error: 'Method not allowed' });
     return;
   }
 
   const clientIp = getClientIp(req);
   if (isRateLimited(clientIp)) {
-    res.status(429).json({ error: 'Too many requests' });
+    sendJsonResponse(res, 429, { error: 'Too many requests' });
     return;
   }
 
-  const rawId = typeof req.query?.id === 'string' ? req.query.id.trim() : '';
+  const rawId = readQueryParam(req, 'id').trim();
   if (!GDRIVE_FILE_ID_REGEX.test(rawId)) {
-    res.status(400).json({ error: 'Invalid Google Drive file id' });
+    sendJsonResponse(res, 400, { error: 'Invalid Google Drive file id' });
     return;
   }
 
@@ -192,32 +377,35 @@ export async function handleGoogleDriveStream(
       : `https://drive.usercontent.google.com/download?id=${encodeURIComponent(rawId)}&export=download&confirm=t`;
 
   try {
-    let upstream = await fetchDriveRange(targetUrl, boundedRange);
+    let fetchResult = await fetchDriveRange(targetUrl, boundedRange);
+    let upstream = fetchResult.response;
 
     if (upstream.url && !isAllowedGoogleDownloadUrl(upstream.url)) {
-      res.status(502).json({ error: 'Unexpected upstream redirect host' });
+      sendJsonResponse(res, 502, { error: 'Unexpected upstream redirect host' });
       return;
     }
 
     const firstContentType = (upstream.headers.get('content-type') || '').toLowerCase();
 
-    // If Google Drive returns its large-file confirmation HTML page, extract the confirm/uuid tokens once
+    // If Google Drive returns its large-file confirmation HTML page, extract tokens in any attribute order
     if (firstContentType.includes('text/html')) {
-      const htmlText = (await upstream.text()).slice(0, 120_000);
+      const htmlBuf = await readBoundedBuffer(upstream, 256_000);
+      const htmlText = htmlBuf ? htmlBuf.toString('utf-8') : '';
       const confirmedUrl = buildConfirmedDownloadUrl(rawId, htmlText);
       if (!confirmedUrl || !isAllowedGoogleDownloadUrl(confirmedUrl)) {
         resolvedTargetCache.delete(rawId);
-        res.status(502).json({
+        sendJsonResponse(res, 502, {
           error: 'Google Drive did not return a playable direct video stream for this file.',
         });
         return;
       }
 
       targetUrl = confirmedUrl;
-      upstream = await fetchDriveRange(targetUrl, boundedRange);
+      fetchResult = await fetchDriveRange(targetUrl, boundedRange, fetchResult.cookies);
+      upstream = fetchResult.response;
 
       if (upstream.url && !isAllowedGoogleDownloadUrl(upstream.url)) {
-        res.status(502).json({ error: 'Unexpected upstream redirect host' });
+        sendJsonResponse(res, 502, { error: 'Unexpected upstream redirect host' });
         return;
       }
     }
@@ -225,13 +413,20 @@ export async function handleGoogleDriveStream(
     const finalContentType = (upstream.headers.get('content-type') || '').toLowerCase();
     if (!upstream.ok && upstream.status !== 206) {
       resolvedTargetCache.delete(rawId);
-      res.status(502).json({ error: `Upstream status ${upstream.status}` });
+      sendJsonResponse(res, 502, { error: `Upstream status ${upstream.status}` });
       return;
     }
 
     if (finalContentType.includes('text/html')) {
       resolvedTargetCache.delete(rawId);
-      res.status(502).json({ error: 'File requires interactive Google Drive preview' });
+      sendJsonResponse(res, 502, { error: 'File requires interactive Google Drive preview' });
+      return;
+    }
+
+    // Read chunk with hard streaming cap so an ignored Range header can never OOM the function
+    const chunkBuffer = await readBoundedBuffer(upstream, MAX_UPSTREAM_READ_BYTES);
+    if (!chunkBuffer) {
+      sendJsonResponse(res, 502, { error: 'Upstream ignored Range bounds' });
       return;
     }
 
@@ -244,13 +439,6 @@ export async function handleGoogleDriveStream(
       expiresAt: Date.now() + RESOLVED_CACHE_TTL_MS,
     });
 
-    const arrayBuf = await upstream.arrayBuffer();
-    if (arrayBuf.byteLength > MAX_RANGE_CHUNK_BYTES + 65_536) {
-      res.status(502).json({ error: 'Upstream ignored Range bounds' });
-      return;
-    }
-
-    const chunkBuffer = Buffer.from(arrayBuf);
     const outContentType =
       finalContentType.startsWith('video/') || finalContentType.startsWith('audio/')
         ? finalContentType
@@ -268,20 +456,10 @@ export async function handleGoogleDriveStream(
       res.setHeader('Content-Range', contentRange);
     }
 
-    if (req.method === 'HEAD') {
-      res.status(statusCode);
-      if (typeof res.end === 'function') {
-        res.end();
-      } else {
-        res.send('');
-      }
-      return;
-    }
-
-    res.status(statusCode).send(chunkBuffer);
+    sendBinaryResponse(res, statusCode, chunkBuffer, req.method === 'HEAD');
   } catch (err) {
     const isAbort = err instanceof Error && err.name === 'AbortError';
-    res.status(isAbort ? 504 : 502).json({
+    sendJsonResponse(res, isAbort ? 504 : 502, {
       error: isAbort ? 'Google Drive stream timeout' : 'Failed to fetch Google Drive video stream',
     });
   }

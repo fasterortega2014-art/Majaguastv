@@ -1,5 +1,5 @@
-import { handleSubtitleFetch } from '../server/subtitleService';
-import type { MinimalApiRequest, MinimalApiResponse } from '../server/subtitleService';
+import { handleSubtitleFetch } from '../server/subtitleService.ts';
+import type { MinimalApiRequest, MinimalApiResponse } from '../server/subtitleService.ts';
 
 export default async function handler(req: MinimalApiRequest, res: MinimalApiResponse) {
   await handleSubtitleFetch(req, res);

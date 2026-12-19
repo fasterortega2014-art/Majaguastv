@@ -638,6 +638,11 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
         : 'text-sm sm:text-lg md:text-2xl';
 
   const triggerEmbedPlay = () => {
+    if (vodEmbed?.providerId === 'gdrive') {
+      setGdriveStage('proxy');
+      setReloadNonce((n) => n + 1);
+      return;
+    }
     const frame = iframeRef.current;
     if (!frame) return;
     if (vodEmbed?.providerId === 'youtube') {
@@ -714,14 +719,21 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
                 onClick={triggerEmbedPlay}
                 className="tv-focus inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
               >
-                <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                <span>
-                  {vodEmbed?.providerId === 'youtube'
-                    ? isPlaying
-                      ? 'Pausar / Reproducir'
-                      : 'Reproducir'
-                    : 'Ir al Video'}
-                </span>
+                {vodEmbed?.providerId === 'gdrive' ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                    <span>Reintentar</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                    <span>
+                      {vodEmbed?.providerId === 'youtube' && isPlaying
+                        ? 'Pausar / Reproducir'
+                        : 'Reproducir'}
+                    </span>
+                  </>
+                )}
               </button>
             )}
             <button
@@ -758,7 +770,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
             {vodEmbed.providerId === 'gdrive' && (
               <div
                 aria-hidden="true"
-                className="absolute top-0 right-0 z-20 w-16 h-16 bg-black/95 pointer-events-auto"
+                className="absolute top-0 right-0 z-20 w-24 h-20 bg-black pointer-events-auto"
               />
             )}
           </>
