@@ -11,6 +11,7 @@ import {
   handleSubtitleTranslate,
 } from './server/subtitleService.ts';
 import { handleGoogleDriveStream } from './server/gdriveService.ts';
+import { handleApkDownload } from './server/apkDownloadService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,6 +48,14 @@ async function startServer() {
   });
   app.head('/api/gdrive-stream', async (req, res) => {
     await handleGoogleDriveStream(req, res);
+  });
+
+  // Permanent short APK download redirect for Smart TV Downloader (AFTVnews)
+  app.get(['/api/apk-download', '/apk', '/descargar'], async (req, res) => {
+    await handleApkDownload(req, res);
+  });
+  app.head(['/api/apk-download', '/apk', '/descargar'], async (req, res) => {
+    await handleApkDownload(req, res);
   });
 
   if (!isProduction) {

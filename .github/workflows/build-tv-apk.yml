@@ -6,6 +6,9 @@ on:
       - '**'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-android-tv-apk:
     runs-on: ubuntu-latest
@@ -50,3 +53,17 @@ jobs:
           name: majaguas-net16-tv-apk
           path: android-tv/majaguas-net16-tv.apk
           retention-days: 30
+
+      - name: Publish Public Latest Release APK (for Smart TV Downloader)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest android-tv/majaguas-net16-tv.apk --clobber
+          else
+            gh release create latest android-tv/majaguas-net16-tv.apk \
+              --title "MAJAGUAS.NET16 TV (Smart TV APK)" \
+              --notes "APK oficial de MAJAGUAS.NET16 TV para Android TV, Google TV, Fire TV Stick y TV Box. Descarga directa compatible con Downloader (AFTVnews)." \
+              --latest
+          fi
+          echo "Direct APK URL: https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/majaguas-net16-tv.apk"

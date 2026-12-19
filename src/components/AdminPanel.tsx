@@ -24,6 +24,10 @@ import {
   Snowflake,
   Save,
   ImagePlus,
+  Download,
+  Copy,
+  Check,
+  ExternalLink,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -93,6 +97,14 @@ import {
   saveGlobalSeasonalSettings,
   useSeasonalSettings,
 } from '../lib/seasonalTheme';
+import {
+  AFTVNEWS_SHORTENER_URL,
+  DEFAULT_APK_VERSION,
+  getShortApkFullUrl,
+  saveTvDistributionSettings,
+  useTvDistributionSettings,
+} from '../lib/tvDistribution';
+import { DownloaderInstallModal } from './DownloaderInstallModal';
 import { getYouTubePosterUrl } from '../lib/liveEmbeds';
 
 interface AdminPanelProps {
@@ -212,6 +224,62 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       });
     } finally {
       setSavingSeasonal(false);
+    }
+  };
+
+  // Smart TV Downloader Code & APK Distribution (synced live via /appSettings/tvDistribution)
+  const tvDist = useTvDistributionSettings();
+  const [downloaderCodeDraft, setDownloaderCodeDraft] = useState(tvDist.downloaderCode);
+  const [apkUrlDraft, setApkUrlDraft] = useState(tvDist.apkDownloadUrl);
+  const [apkVersionDraft, setApkVersionDraft] = useState(tvDist.apkVersion);
+  const [savingTvDist, setSavingTvDist] = useState(false);
+  const [copiedShortApk, setCopiedShortApk] = useState(false);
+  const [showDownloaderPreview, setShowDownloaderPreview] = useState(false);
+
+  useEffect(() => {
+    setDownloaderCodeDraft(tvDist.downloaderCode);
+    setApkUrlDraft(tvDist.apkDownloadUrl);
+    setApkVersionDraft(tvDist.apkVersion);
+  }, [tvDist.downloaderCode, tvDist.apkDownloadUrl, tvDist.apkVersion]);
+
+  const handleSaveTvDistribution = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingTvDist(true);
+    try {
+      const saved = await saveTvDistributionSettings({
+        downloaderCode: downloaderCodeDraft,
+        apkDownloadUrl: apkUrlDraft,
+        apkVersion: apkVersionDraft || DEFAULT_APK_VERSION,
+      });
+      setDownloaderCodeDraft(saved.downloaderCode);
+      setApkUrlDraft(saved.apkDownloadUrl);
+      setApkVersionDraft(saved.apkVersion);
+      setBanner({
+        type: 'success',
+        text: saved.downloaderCode
+          ? `Código Downloader ${saved.downloaderCode} guardado y visible ahora para todos los clientes.`
+          : 'Configuración del APK para Smart TV guardada correctamente.',
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo guardar la configuración de Downloader. Inténtalo de nuevo.',
+      });
+    } finally {
+      setSavingTvDist(false);
+    }
+  };
+
+  const handleCopyShortApkUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(getShortApkFullUrl());
+      setCopiedShortApk(true);
+      window.setTimeout(() => setCopiedShortApk(false), 2200);
+    } catch {
+      // Ignore clipboard errors
     }
   };
 
@@ -1274,6 +1342,139 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </form>
         )}
       </div>
+
+      {/* Smart TV Downloader Code & Direct APK Distribution Control Bar */}
+      <div className="rounded-xl bg-[#0D1B16]/85 border border-[#6BBF1A]/30 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#6BBF1A]/15 border border-[#6BBF1A]/40 text-[#85E62E] flex items-center justify-center shrink-0">
+              <Download className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                <h2 className="font-display text-sm sm:text-base font-bold text-white">
+                  Código Downloader y APK para Smart TV
+                </h2>
+                <span className="font-mono tabular-nums text-xs font-semibold text-[#85E62E]">
+                  {tvDist.downloaderCode
+                    ? `· Código activo: ${tvDist.downloaderCode}`
+                    : '· Enlace directo: majaguastv.vercel.app/apk'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-300/85 mt-0.5 leading-relaxed">
+                1) Pega abajo el enlace directo de tu APK (GitHub Releases o Google Drive). 2) Abre{' '}
+                <span className="font-mono text-amber-200">go.aftvnews.com</span>, pega{' '}
+                <span className="font-mono text-[#85E62E]">https://majaguastv.vercel.app/apk</span> para
+                obtener tu código numérico oficial y guárdalo aquí.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleCopyShortApkUrl()}
+              className="tv-focus h-9 px-3 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              {copiedShortApk ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[#85E62E]" />
+                  Enlace /apk copiado
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-[#85E62E]" />
+                  Copiar enlace /apk
+                </>
+              )}
+            </button>
+            <a
+              href={AFTVNEWS_SHORTENER_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="tv-focus h-9 px-3 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-xs font-semibold text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Generar código en AFTVnews
+            </a>
+            <button
+              type="button"
+              onClick={() => setShowDownloaderPreview(true)}
+              className="tv-focus h-9 px-3 rounded-lg bg-[#6BBF1A]/18 hover:bg-[#6BBF1A]/28 border border-[#6BBF1A]/45 text-xs font-semibold text-[#85E62E] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Tv className="w-3.5 h-3.5" />
+              Ver guía / WhatsApp
+            </button>
+          </div>
+        </div>
+
+        <form
+          onSubmit={handleSaveTvDistribution}
+          className="pt-3.5 border-t border-white/10 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+        >
+          <div className="md:col-span-3 space-y-1">
+            <label htmlFor="admin-downloader-code" className="block text-xs font-medium text-slate-200">
+              Código Downloader (números)
+            </label>
+            <input
+              id="admin-downloader-code"
+              type="text"
+              inputMode="numeric"
+              maxLength={12}
+              value={downloaderCodeDraft}
+              onChange={(e) => setDownloaderCodeDraft(e.target.value.replace(/\D/g, '').slice(0, 12))}
+              placeholder="Ej. 482910"
+              className="tv-focus w-full h-9 px-3 rounded-lg bg-[#07110E]/85 border border-amber-200/20 font-mono tabular-nums text-sm font-semibold text-[#85E62E] placeholder:text-slate-500"
+            />
+          </div>
+
+          <div className="md:col-span-5 space-y-1">
+            <label htmlFor="admin-apk-url" className="block text-xs font-medium text-slate-200">
+              Enlace directo del APK (GitHub Release / Drive)
+            </label>
+            <input
+              id="admin-apk-url"
+              type="url"
+              maxLength={512}
+              value={apkUrlDraft}
+              onChange={(e) => setApkUrlDraft(e.target.value)}
+              placeholder="https://github.com/usuario/repo/releases/download/latest/majaguas-net16-tv.apk"
+              className="tv-focus w-full h-9 px-3 rounded-lg bg-[#07110E]/85 border border-amber-200/20 text-xs sm:text-sm text-white placeholder:text-slate-500"
+            />
+          </div>
+
+          <div className="md:col-span-2 space-y-1">
+            <label htmlFor="admin-apk-version" className="block text-xs font-medium text-slate-200">
+              Versión APK
+            </label>
+            <input
+              id="admin-apk-version"
+              type="text"
+              maxLength={24}
+              value={apkVersionDraft}
+              onChange={(e) => setApkVersionDraft(e.target.value)}
+              placeholder={DEFAULT_APK_VERSION}
+              className="tv-focus w-full h-9 px-3 rounded-lg bg-[#07110E]/85 border border-amber-200/20 font-mono tabular-nums text-xs sm:text-sm text-white placeholder:text-slate-500"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <button
+              type="submit"
+              disabled={savingTvDist}
+              className="tv-focus w-full h-9 px-3.5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {savingTvDist ? 'Guardando...' : 'Guardar'}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <DownloaderInstallModal
+        open={showDownloaderPreview}
+        onClose={() => setShowDownloaderPreview(false)}
+      />
 
       {/* Feedback Banner */}
       {banner && (

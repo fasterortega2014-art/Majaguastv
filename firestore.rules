@@ -361,6 +361,30 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidTvDistributionSettings(data) {
+      return data.keys().hasAll([
+          'downloaderCode', 'apkDownloadUrl', 'apkVersion', 'installNote', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'downloaderCode', 'apkDownloadUrl', 'apkVersion', 'installNote', 'updatedBy', 'updatedAt'
+        ])
+        && data.downloaderCode is string
+        && data.downloaderCode.size() <= 16
+        && data.downloaderCode.matches('^([0-9]{4,12})?$')
+        && data.apkDownloadUrl is string
+        && data.apkDownloadUrl.size() <= 512
+        && (data.apkDownloadUrl == '' || data.apkDownloadUrl.matches('^https://.+'))
+        && data.apkVersion is string
+        && data.apkVersion.size() >= 1
+        && data.apkVersion.size() <= 24
+        && data.installNote is string
+        && data.installNote.size() <= 200
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Collection: /admins/{adminId}
     // ---------------------------------------------------------
@@ -758,30 +782,43 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------
-    // Collection: /appSettings/{settingId} (Global Seasonal Mode)
+    // Collection: /appSettings/{settingId} (Global Non-PII Config)
     // ---------------------------------------------------------
     match /appSettings/{settingId} {
-      // Non-PII public branding theme flag read by Login, Splash, and Smart TV clients
-      allow get: if isValidId(settingId) && settingId == 'seasonal';
+      // Non-PII public branding & Smart TV Downloader config read by Login, Account, and /apk redirect
+      allow get: if isValidId(settingId) && (settingId == 'seasonal' || settingId == 'tvDistribution');
       allow list: if false;
 
       allow create: if isVerifiedUser()
         && isValidId(settingId)
-        && settingId == 'seasonal'
-        && isValidSeasonalSettings(incoming())
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
+        && (
+          (settingId == 'seasonal' && isValidSeasonalSettings(incoming()))
+          || (settingId == 'tvDistribution' && isValidTvDistributionSettings(incoming()))
+        )
         && isAdmin();
 
       allow update: if isVerifiedUser()
         && isValidId(settingId)
-        && settingId == 'seasonal'
-        && isValidSeasonalSettings(incoming())
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'christmasEnabled', 'christmasGreeting', 'updatedBy', 'updatedAt'
-        ])
+        && (
+          (
+            settingId == 'seasonal'
+            && isValidSeasonalSettings(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'christmasEnabled', 'christmasGreeting', 'updatedBy', 'updatedAt'
+            ])
+          )
+          || (
+            settingId == 'tvDistribution'
+            && isValidTvDistributionSettings(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'downloaderCode', 'apkDownloadUrl', 'apkVersion', 'installNote', 'updatedBy', 'updatedAt'
+            ])
+          )
+        )
         && isAdmin();
 
       allow delete: if false;

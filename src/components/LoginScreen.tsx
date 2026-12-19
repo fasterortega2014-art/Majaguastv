@@ -10,6 +10,7 @@ import {
   UserPlus,
   LogIn,
   ShieldCheck,
+  Download,
 } from 'lucide-react';
 import {
   loginWithUsernamePassword,
@@ -22,9 +23,11 @@ import {
 import { submitSelfRegistrationRequest } from '../lib/tvService';
 import { ARTWORK_ASSETS } from '../lib/defaultChannels';
 import { useSeasonalSettings } from '../lib/seasonalTheme';
+import { useTvDistributionSettings } from '../lib/tvDistribution';
 import { MajaguasLogo } from './MajaguasLogo';
 import { SubtleSnowfall } from './ChristmasDecor';
 import { PWAInstallButton } from './PWAInstallButton';
+import { DownloaderInstallModal } from './DownloaderInstallModal';
 
 interface LoginScreenProps {
   authNotice?: string | null;
@@ -42,6 +45,12 @@ const TV_KEY_ROWS = [
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
   const { christmasEnabled, christmasGreeting } = useSeasonalSettings();
+  const tvDist = useTvDistributionSettings();
+  const [downloaderModalOpen, setDownloaderModalOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('instalar-tv') === '1' || params.get('downloader') === '1';
+  });
   const [mode, setMode] = useState<AuthMode>('login');
   const [adminPortalMode, setAdminPortalMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -470,7 +479,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
                   fallbackClassName="font-display text-2xl lg:text-3xl font-bold text-white tracking-tight drop-shadow"
                 />
               </div>
-              <PWAInstallButton compact />
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => setDownloaderModalOpen(true)}
+                  className="tv-focus h-9 px-3 rounded-lg bg-[#0D1E17]/90 hover:bg-[#143025] border border-[#6BBF1A]/45 text-xs font-semibold text-[#85E62E] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {tvDist.downloaderCode
+                      ? `Downloader · ${tvDist.downloaderCode}`
+                      : 'Instalar en Smart TV'}
+                  </span>
+                </button>
+                <PWAInstallButton compact />
+              </div>
             </div>
 
             {showTvKeyboard ? (
@@ -952,6 +976,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
         </span>
         <span>Compatible con Android TV · WebOS · Tizen · Navegador Smart TV</span>
       </footer>
+      <DownloaderInstallModal
+        open={downloaderModalOpen}
+        onClose={() => setDownloaderModalOpen(false)}
+      />
     </div>
   );
 };

@@ -39,6 +39,7 @@ import {
   UserCircle,
   Building2,
   Home,
+  Download,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -70,6 +71,8 @@ import { MajaguasLogo } from './MajaguasLogo';
 import { ChristmasHeaderGarland } from './ChristmasDecor';
 import { LiveBroadcastOverlay } from './LiveBroadcastOverlay';
 import { PWAInstallButton } from './PWAInstallButton';
+import { DownloaderInstallModal } from './DownloaderInstallModal';
+import { getShortApkDisplayHost, useTvDistributionSettings } from '../lib/tvDistribution';
 import { focusFirstInteractiveElement } from '../hooks/useGlobalSpatialNavigation';
 import {
   QUALITY_MODE_ORDER,
@@ -230,6 +233,12 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const [renewalDismissed, setRenewalDismissed] = useState(false);
   const [clockTick, setClockTick] = useState<number>(() => Date.now());
   const [qualityMode, setQualityMode] = useQualityMode();
+  const tvDistribution = useTvDistributionSettings();
+  const [downloaderModalOpen, setDownloaderModalOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('instalar-tv') === '1' || params.get('downloader') === '1';
+  });
 
   // Fullscreen Live TV HUD & Translucent Quick-Zap Drawer state
   const [hudVisible, setHudVisible] = useState<boolean>(true);
@@ -1970,6 +1979,43 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                   </div>
                 </div>
 
+                <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Download className="w-4 h-4 text-[#85E62E] shrink-0" />
+                      <h2 className="font-display text-sm font-semibold text-white">
+                        Instalar App en Smart TV (Downloader)
+                      </h2>
+                    </div>
+                    <p className="text-xs text-slate-300/85 leading-relaxed">
+                      {tvDistribution.downloaderCode ? (
+                        <>
+                          Código Downloader:{' '}
+                          <span className="font-mono tabular-nums font-bold text-[#85E62E] text-sm">
+                            {tvDistribution.downloaderCode}
+                          </span>{' '}
+                          · Enlace corto:{' '}
+                          <span className="font-mono text-amber-200">{getShortApkDisplayHost()}</span>
+                        </>
+                      ) : (
+                        <>
+                          Enlace corto para Downloader:{' '}
+                          <span className="font-mono text-amber-200">{getShortApkDisplayHost()}</span> ·
+                          APK v{tvDistribution.apkVersion}
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDownloaderModalOpen(true)}
+                    className="tv-focus h-10 px-4 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                    Ver código y QR
+                  </button>
+                </div>
+
                 <div className="p-6 space-y-3">
                   <h2 className="font-display text-sm font-semibold text-amber-200">
                     Atajos de Control Remoto Smart TV
@@ -2090,6 +2136,10 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
           </span>
         </div>
       )}
+      <DownloaderInstallModal
+        open={downloaderModalOpen}
+        onClose={() => setDownloaderModalOpen(false)}
+      />
     </div>
   );
 };

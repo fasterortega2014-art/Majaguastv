@@ -1,7 +1,35 @@
 {
+  "rewrites": [
+    {
+      "source": "/apk",
+      "destination": "/api/apk-download"
+    },
+    {
+      "source": "/descargar",
+      "destination": "/api/apk-download"
+    }
+  ],
   "headers": [
     {
       "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, max-age=0"
+        }
+      ]
+    },
+    {
+      "source": "/apk",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, max-age=0"
+        }
+      ]
+    },
+    {
+      "source": "/descargar",
       "headers": [
         {
           "key": "Cache-Control",

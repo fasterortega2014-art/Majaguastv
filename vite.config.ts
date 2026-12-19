@@ -61,7 +61,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          navigateFallbackDenylist: [/^\/version\.json/, /^\/api\//],
+          navigateFallbackDenylist: [/^\/version\.json/, /^\/api\//, /^\/apk\/?$/, /^\/descargar\/?$/],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
@@ -71,6 +71,10 @@ export default defineConfig(() => {
             },
             {
               urlPattern: /\/api\//i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /\/(apk|descargar)\/?$/i,
               handler: 'NetworkOnly',
             },
             {
