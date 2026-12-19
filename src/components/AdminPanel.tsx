@@ -66,6 +66,7 @@ import {
 } from '../lib/firebase';
 import {
   DEFAULT_CHANNELS,
+  CHRISTMAS_PUBLIC_DOMAIN_MOVIES,
   SAMPLE_FREE_M3U_PLAYLIST,
   ARTWORK_ASSETS,
   parseM3UPlaylistDetailed,
@@ -263,6 +264,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [movMinPlan, setMovMinPlan] = useState<PlanTier>('Basico');
   const [movIsActive, setMovIsActive] = useState(true);
   const [savingMov, setSavingMov] = useState(false);
+  const [seedingChristmasMovies, setSeedingChristmasMovies] = useState(false);
   const [clearingMovies, setClearingMovies] = useState(false);
   const [confirmClearMovies, setConfirmClearMovies] = useState(false);
 
@@ -1028,14 +1030,74 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </>
           )}
           {activeTab === 'movies' && (
-            <button
-              type="button"
-              onClick={openNewMovie}
-              className="tv-focus h-10 px-4 rounded-lg bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:from-[#79D120] hover:to-[#95F238] text-[#061104] text-sm font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Nueva Película
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={seedingChristmasMovies}
+                onClick={async () => {
+                  setSeedingChristmasMovies(true);
+                  try {
+                    const existingUrls = new Set(
+                      (usingFirestoreMovies ? movies : []).map((m) => m.streamUrl.trim())
+                    );
+                    const toAdd = CHRISTMAS_PUBLIC_DOMAIN_MOVIES.filter(
+                      (m) => !existingUrls.has(m.streamUrl.trim())
+                    );
+                    if (toAdd.length === 0) {
+                      setBanner({
+                        type: 'warning',
+                        text: 'Las 7 películas navideñas ya están cargadas en tu catálogo VOD.',
+                      });
+                    } else {
+                      let added = 0;
+                      for (const mov of toAdd) {
+                        await createMovie(
+                          {
+                            title: mov.title,
+                            genre: mov.genre,
+                            year: mov.year,
+                            durationMin: mov.durationMin,
+                            synopsis: mov.synopsis,
+                            streamUrl: mov.streamUrl,
+                            posterUrl: mov.posterUrl,
+                            language: mov.language || 'Español',
+                            subtitleUrl: mov.subtitleUrl || '',
+                            quality: mov.quality,
+                            minPlan: mov.minPlan,
+                            isActive: true,
+                          },
+                          mov.id
+                        );
+                        added += 1;
+                      }
+                      setBanner({
+                        type: 'success',
+                        text: `Se publicaron ${added} películas navideñas de dominio público en tu catálogo VOD.`,
+                      });
+                    }
+                  } catch {
+                    setBanner({
+                      type: 'error',
+                      text: 'No se pudieron publicar las películas navideñas en Firestore. Inténtalo nuevamente.',
+                    });
+                  } finally {
+                    setSeedingChristmasMovies(false);
+                  }
+                }}
+                className="tv-focus h-10 px-4 rounded-lg bg-amber-400/18 hover:bg-amber-400/28 border border-amber-300/40 text-amber-200 text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <Snowflake className="w-4 h-4 text-amber-300" />
+                {seedingChristmasMovies ? 'Cargando...' : 'Cargar Películas de Navidad'}
+              </button>
+              <button
+                type="button"
+                onClick={openNewMovie}
+                className="tv-focus h-10 px-4 rounded-lg bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:from-[#79D120] hover:to-[#95F238] text-[#061104] text-sm font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Nueva Película
+              </button>
+            </>
           )}
         </div>
       </div>

@@ -741,9 +741,132 @@ export const DEFAULT_CHANNELS: Channel[] = [
 ];
 
 /**
- * Default VOD movie catalog starts empty so the ISP can publish its own licensed movies from Panel ISP.
+ * Verified public-domain (Dominio Público) Christmas movies and family animated classics
+ * hosted on Internet Archive with direct MP4 playback for Smart TV VOD.
  */
-export const DEFAULT_MOVIES: Movie[] = [];
+export const CHRISTMAS_PUBLIC_DOMAIN_MOVIES: Movie[] = [
+  {
+    id: 'mov_santa_claus_1959_es',
+    title: 'Santa Claus (Clásico en Español)',
+    genre: 'Familia',
+    year: 1959,
+    durationMin: 94,
+    synopsis:
+      'Clásico navideño del cine mexicano dirigido por René Cardona. Desde su taller mágico en las nubes, Santa Claus se une al mago Merlín para salvar la Nochebuena y llevar alegría a los niños del mundo.',
+    streamUrl:
+      'https://archive.org/download/y-2-mate.is-santa-claus-1959-pelicula-completa-espanol-jr-2-j-2-h-7f-gd-y-480p-1638504949281/Y2Mate.is%20-%20Santa%20Claus%201959%20Pelicula%20Completa%20Espa%C3%B1ol-Jr2J2H7fGdY-480p-1638504949281.mp4',
+    posterUrl:
+      'https://archive.org/services/img/y-2-mate.is-santa-claus-1959-pelicula-completa-espanol-jr-2-j-2-h-7f-gd-y-480p-1638504949281',
+    language: 'Español',
+    subtitleUrl: '',
+    quality: 'SD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_scrooge_1935',
+    title: 'Cuento de Navidad (Scrooge)',
+    genre: 'Familia',
+    year: 1935,
+    durationMin: 78,
+    synopsis:
+      'Adaptación clásica de la inolvidable obra de Charles Dickens. En la fría Nochebuena londinense, el avaro Ebenezer Scrooge recibe la visita de tres espíritus que le muestran el verdadero sentido de la Navidad.',
+    streamUrl: 'https://archive.org/download/Scrooge1935/Scrooge1935.mp4',
+    posterUrl: 'https://archive.org/services/img/Scrooge1935',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'HD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_santa_claus_marcianos_1964',
+    title: 'Santa Claus Conquista a los Marcianos',
+    genre: 'Comedia',
+    year: 1964,
+    durationMin: 81,
+    synopsis:
+      'Divertida aventura navideña de ciencia ficción familiar en la que los habitantes de Marte secuestran a Santa Claus para llevar juguetes, sonrisas y espíritu decembrino a los niños del planeta rojo.',
+    streamUrl:
+      'https://archive.org/download/SantaClausConquerstheMartians1964/SantaClausConquerstheMartians1964.mp4',
+    posterUrl: 'https://archive.org/services/img/SantaClausConquerstheMartians1964',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'HD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_beyond_tomorrow_1940',
+    title: 'Más Allá del Mañana (Nochebuena)',
+    genre: 'Familia',
+    year: 1940,
+    durationMin: 84,
+    synopsis:
+      'Conmovedora historia de fantasía y romance navideño donde tres generosos caballeros regresan como espíritus en Nochebuena para guiar y reunir a la joven pareja que apadrinaron en vida.',
+    streamUrl:
+      'https://archive.org/download/beyond_tomorrow_1940/Beyond%20Tomorrow%20(1940)_x264_Kg.mp4',
+    posterUrl: 'https://archive.org/services/img/beyond_tomorrow_1940',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'HD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_navidad_sin_nieve_1980',
+    title: 'Una Navidad sin Nieve',
+    genre: 'Familia',
+    year: 1980,
+    durationMin: 100,
+    synopsis:
+      'Emotivo drama familiar ambientado en diciembre sobre un coro comunitario y una madre recién llegada a la ciudad que descubren juntos la fuerza de la amistad, la música y el espíritu navideño.',
+    streamUrl:
+      'https://archive.org/download/AChristmasWithoutSnow/MoviePowderPresentsAChristmasWithoutSnow.mp4',
+    posterUrl: 'https://archive.org/services/img/AChristmasWithoutSnow',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'SD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_rodolfo_el_reno_1948',
+    title: 'Rodolfo el Reno de la Nariz Roja',
+    genre: 'Animacion',
+    year: 1948,
+    durationMin: 9,
+    synopsis:
+      'Corto animado clásico a todo color que cuenta la tierna historia de Rodolfo, el pequeño reno de nariz luminosa elegido por Santa Claus para guiar su trineo a través de la tormenta de Nochebuena.',
+    streamUrl:
+      'https://archive.org/download/RudolphTheRedNosedReindeer1948/RudolphTheRed-nosedReindeer1948.mp4',
+    posterUrl: 'https://archive.org/services/img/RudolphTheRedNosedReindeer1948',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'SD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_navidad_una_vez_al_ano_1936',
+    title: 'La Navidad Solo Llega Una Vez al Año',
+    genre: 'Animacion',
+    year: 1936,
+    durationMin: 8,
+    synopsis:
+      'Encantador clásico animado de Fleischer Studios donde el ingenioso Profesor Grampy sorprende a los niños de un orfanato fabricando juguetes mágicos con objetos cotidianos en la mañana de Navidad.',
+    streamUrl:
+      'https://archive.org/download/Christmas_Comes_But_Once_A_Year_1936/Christmas_Comes_But_Once_A_Year_1936_512kb.mp4',
+    posterUrl: 'https://archive.org/services/img/Christmas_Comes_But_Once_A_Year_1936',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'SD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+];
+
+export const DEFAULT_MOVIES: Movie[] = [...CHRISTMAS_PUBLIC_DOMAIN_MOVIES];
 
 export const SAMPLE_FREE_M3U_PLAYLIST = `#EXTM3U
 #EXTINF:-1 group-title="Noticias",DW Español FHD
