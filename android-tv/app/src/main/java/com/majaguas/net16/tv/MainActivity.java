@@ -11,6 +11,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.WindowManager;
 import android.webkit.ValueCallback;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -26,6 +27,19 @@ public class MainActivity extends Activity {
     private WebView webView;
     private long lastBackPressedAt = 0L;
     private Toast exitToast;
+
+    private boolean isAllowedMainFrameUri(Uri uri) {
+        if (uri == null) return false;
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (scheme == null || host == null || !"https".equalsIgnoreCase(scheme)) {
+            return false;
+        }
+        String lowerHost = host.toLowerCase();
+        return lowerHost.equals("majaguastv.vercel.app")
+                || lowerHost.equals("accounts.google.com")
+                || lowerHost.endsWith(".firebaseapp.com");
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -50,28 +64,31 @@ public class MainActivity extends Activity {
             }
 
             webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    if (request == null || request.getUrl() == null) return true;
+                    try {
+                        Uri uri = request.getUrl();
+                        // Allow embedded video players (YouTube, Vimeo, Drive fallback, etc.) inside iframes
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && !request.isForMainFrame()) {
+                            String scheme = uri.getScheme();
+                            return scheme == null || !"https".equalsIgnoreCase(scheme);
+                        }
+                        return !isAllowedMainFrameUri(uri);
+                    } catch (Throwable ignored) {
+                        return true;
+                    }
+                }
+
                 @SuppressWarnings("deprecation")
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, String url) {
                     if (url == null) return true;
                     try {
-                        Uri uri = Uri.parse(url);
-                        String scheme = uri.getScheme();
-                        String host = uri.getHost();
-                        if (scheme == null || host == null || !"https".equalsIgnoreCase(scheme)) {
-                            return true;
-                        }
-                        String lowerHost = host.toLowerCase();
-                        // Keep TV inside MAJAGUAS.NET16 TV (and allow Firebase/Google auth during admin login)
-                        if (lowerHost.equals("majaguastv.vercel.app")
-                                || lowerHost.equals("accounts.google.com")
-                                || lowerHost.endsWith(".firebaseapp.com")) {
-                            return false;
-                        }
+                        return !isAllowedMainFrameUri(Uri.parse(url));
                     } catch (Throwable ignored) {
                         return true;
                     }
-                    return true;
                 }
             });
 
