@@ -408,6 +408,24 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     return () => window.cancelAnimationFrame(raf);
   }, [section]);
 
+  // Lock background scroll and immediately focus the Smart TV Cinema Theater when a movie opens
+  useEffect(() => {
+    if (!activeMovieId) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const raf = window.requestAnimationFrame(() => {
+      focusFirstInteractiveElement();
+    });
+    const timer = window.setTimeout(() => {
+      focusFirstInteractiveElement();
+    }, 150);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [activeMovieId]);
+
   const selectChannel = useCallback(
     (channel: Channel, options?: { jumpToLive?: boolean; showZapBanner?: boolean; closeDrawer?: boolean }) => {
       setCurrentChannelId((prev) => {
@@ -1380,49 +1398,21 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                 </div>
               </div>
 
-              {/* Active Movie Player */}
+              {/* Active Movie Player — Full-Viewport Smart TV Cinema Theater */}
               {activeMovie && (
-                <section className="space-y-4">
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={`Reproductor de ${activeMovie.title}`}
+                  className="fixed inset-0 z-50 bg-black flex flex-col h-[100dvh] w-screen overflow-hidden"
+                >
                   <VodPlayer
                     movie={activeMovie}
                     viewerPlan={session.plan}
+                    theaterMode
                     onClose={() => setActiveMovieId(null)}
                   />
-                  <div className="rounded-xl bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div className="space-y-1.5 max-w-3xl">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-300">
-                        <span className="text-amber-300 font-medium">{activeMovie.genre}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">{activeMovie.year}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">{activeMovie.durationMin} min</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono">{activeMovie.quality}</span>
-                        {activeMovie.language && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{activeMovie.language}</span>
-                          </>
-                        )}
-                        {activeMovie.subtitleUrl && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-[#85E62E] font-medium">Subtítulos ES</span>
-                          </>
-                        )}
-                      </div>
-                      <h2 className="font-display text-xl font-semibold text-white">
-                        {activeMovie.title}
-                      </h2>
-                      {activeMovie.synopsis &&
-                        activeMovie.synopsis.trim().toLowerCase() !== activeMovie.title.trim().toLowerCase() && (
-                          <p className="text-sm text-slate-200/90 leading-relaxed">
-                            {activeMovie.synopsis}
-                          </p>
-                        )}
-                    </div>
-                  </div>
-                </section>
+                </div>
               )}
 
               {/* Featured Cinema Spotlight (when browsing catalog without active player) */}
@@ -1435,8 +1425,8 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
 
                 return (
                   <section className="relative rounded-2xl overflow-hidden border border-white/10 bg-[#08120E] shadow-[0_20px_50px_rgba(0,0,0,0.55)]">
-                    <div className="grid grid-cols-1 md:grid-cols-[1fr_240px] lg:grid-cols-[1fr_280px] items-stretch">
-                      <div className="relative p-6 sm:p-8 flex flex-col justify-center space-y-4 z-10">
+                    <div className="grid grid-cols-1 md:grid-cols-[1fr_190px] lg:grid-cols-[1fr_210px] items-stretch">
+                      <div className="relative p-5 sm:p-6 flex flex-col justify-center space-y-3 z-10">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-300">
                           <span className="text-[#85E62E] font-semibold">Destacada en cartelera</span>
                           <span aria-hidden="true" className="text-slate-500">·</span>
@@ -1449,24 +1439,23 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                           <span className="font-mono">{featured.quality}</span>
                         </div>
 
-                        <h2 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight text-balance max-w-2xl">
+                        <h2 className="font-display text-xl sm:text-2xl font-bold text-white tracking-tight text-balance max-w-2xl">
                           {featured.title}
                         </h2>
 
-                        <p className="text-sm text-slate-300/90 leading-relaxed max-w-xl line-clamp-2">
+                        <p className="text-xs sm:text-sm text-slate-300/90 leading-relaxed max-w-xl line-clamp-2">
                           {hasUniqueSynopsis
                             ? featured.synopsis
                             : `Disponible en streaming ${featured.quality} para clientes de Majaguas.net16 TV.`}
                         </p>
 
-                        <div className="pt-1 flex flex-wrap items-center gap-3">
+                        <div className="pt-0.5 flex flex-wrap items-center gap-3">
                           <button
                             type="button"
                             onClick={() => {
                               setActiveMovieId(featured.id);
-                              window.scrollTo({ top: 0, behavior: 'smooth' });
                             }}
-                            className="tv-focus inline-flex items-center gap-2 h-11 px-6 rounded-xl bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:brightness-110 text-[#051004] text-sm font-bold shadow-[0_10px_28px_rgba(107,191,26,0.28)] transition-all cursor-pointer whitespace-nowrap"
+                            className="tv-focus inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:brightness-110 text-[#051004] text-sm font-bold shadow-[0_10px_28px_rgba(107,191,26,0.28)] transition-all cursor-pointer whitespace-nowrap"
                           >
                             {featuredLocked ? (
                               <>
@@ -1488,14 +1477,13 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                       </div>
 
                       {/* Theatrical Poster Showcase Frame */}
-                      <div className="hidden md:flex items-center justify-center p-5 bg-gradient-to-l from-white/[0.03] to-transparent">
+                      <div className="hidden md:flex items-center justify-center p-4 bg-gradient-to-l from-white/[0.03] to-transparent">
                         <button
                           type="button"
                           onClick={() => {
                             setActiveMovieId(featured.id);
-                            window.scrollTo({ top: 0, behavior: 'smooth' });
                           }}
-                          className="tv-focus group relative w-40 lg:w-44 aspect-[2/3] rounded-xl overflow-hidden border border-white/15 shadow-[0_18px_40px_rgba(0,0,0,0.65)] cursor-pointer"
+                          className="tv-focus group relative w-32 lg:w-36 aspect-[2/3] rounded-xl overflow-hidden border border-white/15 shadow-[0_18px_40px_rgba(0,0,0,0.65)] cursor-pointer"
                         >
                           <MoviePosterArtwork movie={featured} variant="poster" />
                         </button>
@@ -1546,7 +1534,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
                   {filteredMovies.map((mov) => {
                     const locked = PLAN_RANK[session.plan] < PLAN_RANK[mov.minPlan];
                     const isCurrent = mov.id === activeMovie?.id;
@@ -1556,7 +1544,6 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                         type="button"
                         onClick={() => {
                           setActiveMovieId(mov.id);
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
                         className={`tv-focus group rounded-xl overflow-hidden bg-[#0A1511]/92 border text-left transition-all duration-200 cursor-pointer flex flex-col ${
                           isCurrent

@@ -243,6 +243,11 @@ export function useGlobalSpatialNavigation(screenKey: string): void {
         return;
       }
 
+      // Let focused video iframes receive OK/Enter and Arrow keys natively (e.g. Google Drive / YouTube on Smart TV)
+      if (activeTag === 'IFRAME') {
+        return;
+      }
+
       // Android TV WebView DPAD_CENTER (23) & KEYCODE_ENTER (66) activation
       if (isAndroidSelect) {
         if (

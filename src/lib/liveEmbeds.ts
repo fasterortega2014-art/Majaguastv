@@ -62,7 +62,11 @@ export function getYouTubePosterUrl(rawUrl: string): string | null {
  */
 export function resolveVodEmbedUrl(
   rawUrl: string
-): { embedUrl: string; providerLabel: string } | null {
+): {
+  embedUrl: string;
+  providerLabel: string;
+  providerId: 'youtube' | 'gdrive' | 'archive' | 'vimeo' | 'dailymotion' | 'facebook';
+} | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
 
@@ -70,8 +74,9 @@ export function resolveVodEmbedUrl(
   const ytId = extractYouTubeVideoId(trimmed);
   if (ytId) {
     return {
-      embedUrl: `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1&playsinline=1`,
+      embedUrl: `https://www.youtube.com/embed/${ytId}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1&playsinline=1`,
       providerLabel: 'YouTube',
+      providerId: 'youtube',
     };
   }
 
@@ -89,6 +94,7 @@ export function resolveVodEmbedUrl(
         return {
           embedUrl: `https://drive.google.com/file/d/${fileId}/preview`,
           providerLabel: 'Google Drive',
+          providerId: 'gdrive',
         };
       }
     }
@@ -98,6 +104,7 @@ export function resolveVodEmbedUrl(
       return {
         embedUrl: `https://archive.org/embed/${encodeURIComponent(parts[1])}?autoplay=1`,
         providerLabel: 'Internet Archive',
+        providerId: 'archive',
       };
     }
 
@@ -108,6 +115,7 @@ export function resolveVodEmbedUrl(
         return {
           embedUrl: `https://player.vimeo.com/video/${numericId}?autoplay=1`,
           providerLabel: 'Vimeo',
+          providerId: 'vimeo',
         };
       }
     }
@@ -117,6 +125,7 @@ export function resolveVodEmbedUrl(
       return {
         embedUrl: `https://www.dailymotion.com/embed/video/${parts[0]}?autoplay=1`,
         providerLabel: 'Dailymotion',
+        providerId: 'dailymotion',
       };
     }
     if (host === 'dailymotion.com' && parts[0] === 'video' && parts[1]) {
@@ -125,6 +134,7 @@ export function resolveVodEmbedUrl(
         return {
           embedUrl: `https://www.dailymotion.com/embed/video/${vidId}?autoplay=1`,
           providerLabel: 'Dailymotion',
+          providerId: 'dailymotion',
         };
       }
     }
@@ -134,6 +144,7 @@ export function resolveVodEmbedUrl(
       return {
         embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(trimmed)}&show_text=false&autoplay=true`,
         providerLabel: 'Facebook Video',
+        providerId: 'facebook',
       };
     }
   } catch {

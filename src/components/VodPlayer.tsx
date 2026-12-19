@@ -16,6 +16,7 @@ import {
   Subtitles,
   Languages,
   Gauge,
+  ArrowLeft,
 } from 'lucide-react';
 import type { Movie, PlanTier } from '../types/tv';
 import { PLAN_RANK } from '../types/tv';
@@ -44,6 +45,7 @@ import { resolveAutoMoviePoster } from './MoviePosterArtwork';
 interface VodPlayerProps {
   movie: Movie;
   viewerPlan: PlanTier;
+  theaterMode?: boolean;
   onClose?: () => void;
 }
 
@@ -66,9 +68,15 @@ function formatDuration(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose }) => {
+export const VodPlayer: React.FC<VodPlayerProps> = ({
+  movie,
+  viewerPlan,
+  theaterMode = false,
+  onClose,
+}) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const hideControlsTimerRef = useRef<number | null>(null);
   const translationCacheRef = useRef<Map<string, string>>(new Map());
@@ -586,6 +594,28 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
         ? 'text-xs sm:text-sm md:text-base'
         : 'text-sm sm:text-lg md:text-2xl';
 
+  const triggerEmbedPlay = () => {
+    const frame = iframeRef.current;
+    if (!frame) return;
+    if (vodEmbed?.providerId === 'youtube') {
+      try {
+        const func = isPlaying ? 'pauseVideo' : 'playVideo';
+        frame.contentWindow?.postMessage(
+          JSON.stringify({ event: 'command', func, args: '' }),
+          '*'
+        );
+        setIsPlaying((prev) => !prev);
+      } catch {
+        // Fallback to focusing iframe
+      }
+    }
+    try {
+      frame.focus();
+    } catch {
+      // Ignore focus restrictions
+    }
+  };
+
   const selectedTrackObj = embeddedTracks.find((t) => t.index === selectedEmbeddedIdx) || null;
   const showOverlayBar = controlsVisible || !isPlaying || subtitleMenuOpen || streamState !== 'playing';
 
@@ -596,15 +626,84 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
       onClick={() => {
         if (!controlsVisible) scheduleControlsHide();
       }}
-      className="relative aspect-video w-full rounded-2xl overflow-hidden bg-[#050C09] border border-amber-200/20 shadow-[0_20px_60px_rgba(0,0,0,0.6)] group select-none"
+      className={
+        theaterMode
+          ? 'relative w-full h-full flex flex-col bg-black overflow-hidden group select-none'
+          : 'relative aspect-video w-full max-h-[72vh] rounded-2xl overflow-hidden bg-[#050C09] border border-amber-200/20 shadow-[0_20px_60px_rgba(0,0,0,0.6)] group select-none'
+      }
     >
+      {/* Slim Smart TV Cinema Header (always visible for embeds or theaterMode so controls fit 100% on TV) */}
+      {(theaterMode || isEmbedPlayer) && (
+        <div
+          className={`z-30 flex items-center justify-between gap-3 px-3 sm:px-5 h-12 sm:h-14 shrink-0 bg-[#07110E]/95 border-b border-white/10 transition-opacity duration-200 ${
+            !isEmbedPlayer && !showOverlayBar && theaterMode ? 'opacity-0 pointer-events-none absolute inset-x-0 top-0' : 'opacity-100'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="tv-focus inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>Volver</span>
+              </button>
+            )}
+            <div className="min-w-0">
+              <p className="font-display text-sm sm:text-base font-bold text-white truncate leading-tight">
+                {movie.title}
+              </p>
+              <p className="text-[11px] text-slate-400 truncate">
+                {movie.genre} · <span className="font-mono tabular-nums">{movie.year}</span> ·{' '}
+                <span className="font-mono tabular-nums">{movie.durationMin} min</span> ·{' '}
+                <span className="font-mono">{movie.quality}</span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {!isLocked && isEmbedPlayer && (
+              <button
+                type="button"
+                data-tv-autofocus="true"
+                onClick={triggerEmbedPlay}
+                className="tv-focus inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                <span>
+                  {vodEmbed?.providerId === 'youtube'
+                    ? isPlaying
+                      ? 'Pausar / Reproducir'
+                      : 'Reproducir'
+                    : 'Controlar Video'}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+              className="tv-focus inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium whitespace-nowrap cursor-pointer"
+            >
+              {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+              <span className="hidden sm:inline">{isFullscreen ? 'Salir' : 'Pantalla Completa'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Viewport-Fitted Video Stage (never overflows TV screen height) */}
+      <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
       {!isLocked && (
         isEmbedPlayer && vodEmbed ? (
           <iframe
+            ref={iframeRef}
             key={`${movie.id}_${reloadNonce}`}
+            tabIndex={0}
             src={vodEmbed.embedUrl}
             title={movie.title}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
             className="w-full h-full border-0 bg-black"
@@ -623,13 +722,13 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
         )
       )}
 
-      {onClose && (
+      {onClose && !theaterMode && !isEmbedPlayer && (
         <button
           type="button"
           onClick={onClose}
           aria-label="Cerrar reproductor de película"
           className={`tv-focus absolute top-4 right-4 z-30 w-10 h-10 rounded-lg bg-[#07110E]/85 hover:bg-[#07110E] border border-amber-200/25 text-white flex items-center justify-center transition-opacity cursor-pointer ${
-            isEmbedPlayer || showOverlayBar ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            showOverlayBar ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
         >
           <X className="w-5 h-5" />
@@ -951,12 +1050,13 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                data-tv-autofocus={!isEmbedPlayer ? 'true' : undefined}
                 onClick={togglePlay}
                 disabled={isLocked}
                 aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-                className="tv-focus w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 text-white flex items-center justify-center cursor-pointer"
+                className="tv-focus w-10 h-10 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] disabled:opacity-40 text-[#051004] flex items-center justify-center cursor-pointer"
               >
-                {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
               </button>
 
               <button
@@ -1074,6 +1174,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
         </div>
       </div>
       )}
+      </div>
     </div>
   );
 };
