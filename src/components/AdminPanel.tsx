@@ -21,6 +21,8 @@ import {
   Subtitles,
   Languages,
   Building2,
+  Snowflake,
+  Save,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -82,6 +84,11 @@ import {
   translateCuesToSpanish,
   loadSubtitlesFromUrl,
 } from '../lib/subtitles';
+import {
+  DEFAULT_CHRISTMAS_GREETING,
+  saveGlobalSeasonalSettings,
+  useSeasonalSettings,
+} from '../lib/seasonalTheme';
 
 interface AdminPanelProps {
   channels: Channel[];
@@ -145,6 +152,63 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [banner, setBanner] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(
     null
   );
+
+  // Global Seasonal Christmas Mode (synced live via Firestore /appSettings/seasonal)
+  const seasonal = useSeasonalSettings();
+  const [greetingDraft, setGreetingDraft] = useState<string>(seasonal.christmasGreeting);
+  const [savingSeasonal, setSavingSeasonal] = useState(false);
+
+  useEffect(() => {
+    setGreetingDraft(seasonal.christmasGreeting);
+  }, [seasonal.christmasGreeting]);
+
+  const handleToggleGlobalChristmas = async () => {
+    const nextEnabled = !seasonal.christmasEnabled;
+    setSavingSeasonal(true);
+    try {
+      await saveGlobalSeasonalSettings({
+        christmasEnabled: nextEnabled,
+        christmasGreeting: greetingDraft.trim() || DEFAULT_CHRISTMAS_GREETING,
+      });
+      setBanner({
+        type: 'success',
+        text: nextEnabled
+          ? 'Modo Navidad activado en tiempo real en todos los televisores y pantallas de inicio.'
+          : 'Modo Navidad desactivado en todos los televisores. La app volvió al estilo clásico.',
+      });
+    } catch {
+      setBanner({
+        type: 'error',
+        text: 'No se pudo actualizar el Modo Navidad global. Verifica tu conexión e inténtalo de nuevo.',
+      });
+    } finally {
+      setSavingSeasonal(false);
+    }
+  };
+
+  const handleSaveChristmasGreeting = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = greetingDraft.trim() || DEFAULT_CHRISTMAS_GREETING;
+    setSavingSeasonal(true);
+    try {
+      await saveGlobalSeasonalSettings({
+        christmasEnabled: seasonal.christmasEnabled,
+        christmasGreeting: clean,
+      });
+      setGreetingDraft(clean);
+      setBanner({
+        type: 'success',
+        text: 'Saludo navideño guardado y actualizado en todas las pantallas de bienvenida.',
+      });
+    } catch {
+      setBanner({
+        type: 'error',
+        text: 'No se pudo guardar el saludo navideño. Inténtalo de nuevo.',
+      });
+    } finally {
+      setSavingSeasonal(false);
+    }
+  };
 
   // Subscriber Modal State
   const [subModalOpen, setSubModalOpen] = useState(false);
@@ -1006,6 +1070,98 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             {subscribers.length}
           </p>
         </div>
+      </div>
+
+      {/* Global Christmas Mode Control Bar (Syncs live to all Smart TVs & Login screens) */}
+      <div
+        className={`rounded-xl border p-4 sm:p-5 transition-colors ${
+          seasonal.christmasEnabled
+            ? 'bg-[#102019]/92 border-amber-300/35'
+            : 'bg-[#0D1B16]/85 border-amber-200/15'
+        }`}
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                seasonal.christmasEnabled
+                  ? 'bg-amber-400/18 border-amber-300/40 text-amber-300'
+                  : 'bg-white/6 border-white/10 text-slate-400'
+              }`}
+            >
+              <Snowflake className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                <h2 className="font-display text-sm sm:text-base font-bold text-white">
+                  Modo Navidad Global
+                </h2>
+                <span
+                  className={`text-xs font-semibold ${
+                    seasonal.christmasEnabled ? 'text-amber-300' : 'text-slate-400'
+                  }`}
+                >
+                  {seasonal.christmasEnabled
+                    ? '· Activo en todos los televisores'
+                    : '· Desactivado (Estilo Clásico)'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-300/85 mt-0.5">
+                Controla a la vez el gorro en el logo, nieve sutil en Inicio y Login, guirnalda superior,
+                saludo de bienvenida y fila de Gaitas y Parrandas en todos tus clientes.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={savingSeasonal}
+            onClick={() => void handleToggleGlobalChristmas()}
+            className={`tv-focus h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 transition-colors ${
+              seasonal.christmasEnabled
+                ? 'bg-amber-400 hover:bg-amber-300 text-[#091105]'
+                : 'bg-[#6BBF1A] hover:bg-[#7ED725] text-[#061104]'
+            }`}
+          >
+            <Snowflake className="w-4 h-4" />
+            {savingSeasonal
+              ? 'Actualizando...'
+              : seasonal.christmasEnabled
+                ? 'Apagar Modo Navidad'
+                : 'Activar Modo Navidad'}
+          </button>
+        </div>
+
+        {seasonal.christmasEnabled && (
+          <form
+            onSubmit={handleSaveChristmasGreeting}
+            className="mt-3.5 pt-3.5 border-t border-amber-200/15 flex flex-col sm:flex-row sm:items-center gap-2.5"
+          >
+            <label
+              htmlFor="admin-christmas-greeting"
+              className="text-xs font-medium text-amber-200/90 whitespace-nowrap shrink-0"
+            >
+              Saludo de bienvenida:
+            </label>
+            <input
+              id="admin-christmas-greeting"
+              type="text"
+              maxLength={120}
+              value={greetingDraft}
+              onChange={(e) => setGreetingDraft(e.target.value)}
+              placeholder={DEFAULT_CHRISTMAS_GREETING}
+              className="tv-focus flex-1 h-9 px-3 rounded-lg bg-[#07110E]/85 border border-amber-200/20 text-xs sm:text-sm text-white placeholder:text-slate-500"
+            />
+            <button
+              type="submit"
+              disabled={savingSeasonal}
+              className="tv-focus h-9 px-3.5 rounded-lg bg-white/10 hover:bg-white/18 border border-amber-200/25 text-xs font-semibold text-amber-100 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <Save className="w-3.5 h-3.5" />
+              Guardar saludo
+            </button>
+          </form>
+        )}
       </div>
 
       {/* Feedback Banner */}

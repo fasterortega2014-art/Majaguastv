@@ -65,6 +65,7 @@ import { CommunityEventsSection } from './CommunityEventsSection';
 import { CompanyChannelSection } from './CompanyChannelSection';
 import { HomeHubSection } from './HomeHubSection';
 import { MajaguasLogo } from './MajaguasLogo';
+import { ChristmasHeaderGarland } from './ChristmasDecor';
 import { LiveBroadcastOverlay } from './LiveBroadcastOverlay';
 import { PWAInstallButton } from './PWAInstallButton';
 import { focusFirstInteractiveElement } from '../hooks/useGlobalSpatialNavigation';
@@ -874,7 +875,10 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         }
       >
         {!isLiveFullscreen && (
-          <div className="h-0.5 w-full bg-gradient-to-r from-[#6BBF1A] via-[#F59E0B] to-[#6BBF1A] opacity-85" />
+          <>
+            <div className="h-0.5 w-full bg-gradient-to-r from-[#6BBF1A] via-[#F59E0B] to-[#6BBF1A] opacity-85" />
+            <ChristmasHeaderGarland />
+          </>
         )}
         <div className="max-w-[1440px] mx-auto px-5 md:px-10 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Single-line Seamless Transparent Brand Logo */}

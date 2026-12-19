@@ -186,11 +186,57 @@
   animation: osd-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes christmas-snow-fall {
+  0% {
+    transform: translate3d(0, -12px, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: var(--flake-opacity, 0.42);
+  }
+  50% {
+    transform: translate3d(var(--flake-drift, 14px), 50vh, 0);
+    opacity: var(--flake-opacity, 0.42);
+  }
+  88% {
+    opacity: var(--flake-opacity, 0.42);
+  }
+  100% {
+    transform: translate3d(calc(var(--flake-drift, 14px) * -0.6), 104vh, 0);
+    opacity: 0;
+  }
+}
+
+.christmas-snowflake {
+  will-change: transform, opacity;
+  animation-name: christmas-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes christmas-fairy-twinkle {
+  0%,
+  100% {
+    opacity: 0.48;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.christmas-fairy-bulb {
+  will-change: opacity;
+  animation: christmas-fairy-twinkle 2.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+  .christmas-snowflake {
+    display: none !important;
   }
 }

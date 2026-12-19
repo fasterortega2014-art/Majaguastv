@@ -15,6 +15,7 @@ import {
   Film,
   Snowflake,
   MonitorPlay,
+  Music,
 } from 'lucide-react';
 import {
   PLAN_RANK,
@@ -28,8 +29,9 @@ import {
 } from '../types/tv';
 import { ARTWORK_ASSETS, resolveBundledAssetUrl } from '../lib/defaultChannels';
 import { useResolvedMediaUrl } from '../lib/mediaStorage';
-import { useHeroTheme } from '../lib/seasonalTheme';
+import { useHeroTheme, useSeasonalSettings } from '../lib/seasonalTheme';
 import { ChannelCoverArtwork } from './ChannelCoverArtwork';
+import { SubtleSnowfall } from './ChristmasDecor';
 
 interface HomeHubSectionProps {
   viewerName: string;
@@ -164,7 +166,9 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
   onOpenMovie,
   onOpenRadio,
 }) => {
+  const { christmasEnabled, christmasGreeting } = useSeasonalSettings();
   const [heroTheme, selectHeroTheme] = useHeroTheme();
+  const holidayRailRef = useRef<HTMLDivElement | null>(null);
   const channelsRailRef = useRef<HTMLDivElement | null>(null);
   const companyRailRef = useRef<HTMLDivElement | null>(null);
   const eventsRailRef = useRef<HTMLDivElement | null>(null);
@@ -235,6 +239,38 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
     return [...local, ...others].slice(0, 14);
   }, [radios]);
 
+  // Special Christmas Rail: Gaitas, Parrandas, Llanera/Tropical FM + Family Movies
+  const holidayItems = useMemo(() => {
+    if (!christmasEnabled) return [];
+    const festiveRegex = /gaita|parranda|navidad|diciembre|rumba|fiesta|salsa|candela|tropical|llanera|portuguesa/i;
+
+    const festiveRadios = [
+      ...radios.filter((r) => festiveRegex.test(`${r.name} ${r.tagline} ${r.genre} ${r.city}`)),
+      ...radios.filter((r) => !festiveRegex.test(`${r.name} ${r.tagline} ${r.genre} ${r.city}`)),
+    ].slice(0, 6);
+
+    const familyMovies = [
+      ...movies.filter((m) => m.genre === 'Familia' || m.genre === 'Animacion' || m.genre === 'Comedia'),
+      ...movies.filter((m) => m.genre !== 'Familia' && m.genre !== 'Animacion' && m.genre !== 'Comedia'),
+    ].slice(0, 6);
+
+    const combined: Array<
+      | { kind: 'radio'; id: string; station: RadioStation }
+      | { kind: 'movie'; id: string; movie: Movie }
+    > = [];
+
+    const maxLen = Math.max(festiveRadios.length, familyMovies.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      if (festiveRadios[i]) {
+        combined.push({ kind: 'radio', id: `xmas-r-${festiveRadios[i].id}`, station: festiveRadios[i] });
+      }
+      if (familyMovies[i]) {
+        combined.push({ kind: 'movie', id: `xmas-m-${familyMovies[i].id}`, movie: familyMovies[i] });
+      }
+    }
+    return combined.slice(0, 12);
+  }, [christmasEnabled, radios, movies]);
+
   const heroBackdropImage =
     heroTheme === 'navidad'
       ? ARTWORK_ASSETS.heroSmartTvNavidad
@@ -266,7 +302,10 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
         : 'Televisión en vivo, películas VOD, radio de Portuguesa y eventos de nuestra comunidad.';
 
   return (
-    <div className="space-y-10 pb-8">
+    <div className="relative space-y-10 pb-8">
+      {/* Whisper-light snowfall strictly on Inicio (never on Live TV or VOD players) */}
+      <SubtleSnowfall positioning="fixed" />
+
       {/* DOMINANT CINEMATIC HERO BANNER */}
       <section className="relative rounded-2xl overflow-hidden border border-amber-200/20 bg-[#091510] min-h-[360px] sm:min-h-[420px] lg:min-h-[460px] flex items-end shadow-[0_24px_60px_rgba(0,0,0,0.68)]">
         <img
@@ -284,33 +323,35 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
         <div className="absolute inset-0 bg-gradient-to-r from-[#050E0A]/94 via-[#07140F]/65 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#050E0A]/92 via-[#06100C]/25 to-transparent" />
 
-        {/* Discreet Hero Theme Selector (Navidad / Control TV) */}
-        <div className="absolute top-4 right-4 sm:top-5 sm:right-5 z-20 flex items-center gap-1 p-1 rounded-xl bg-[#06110D]/78 backdrop-blur-xl border border-amber-200/20">
-          <button
-            type="button"
-            onClick={() => selectHeroTheme('navidad')}
-            className={`tv-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-              heroTheme === 'navidad'
-                ? 'bg-gradient-to-r from-amber-400 to-amber-300 text-[#091105] font-semibold shadow-sm'
-                : 'text-slate-200 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            <Snowflake className="w-3.5 h-3.5 shrink-0" />
-            <span>Navidad</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => selectHeroTheme('remote')}
-            className={`tv-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-              heroTheme === 'remote'
-                ? 'bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] text-[#061104] font-semibold shadow-sm'
-                : 'text-slate-200 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            <MonitorPlay className="w-3.5 h-3.5 shrink-0" />
-            <span>Control TV</span>
-          </button>
-        </div>
+        {/* Discreet Hero Theme Selector (only shown when global Modo Navidad is enabled) */}
+        {christmasEnabled && (
+          <div className="absolute top-4 right-4 sm:top-5 sm:right-5 z-20 flex items-center gap-1 p-1 rounded-xl bg-[#06110D]/78 backdrop-blur-xl border border-amber-200/20">
+            <button
+              type="button"
+              onClick={() => selectHeroTheme('navidad')}
+              className={`tv-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                heroTheme === 'navidad'
+                  ? 'bg-gradient-to-r from-amber-400 to-amber-300 text-[#091105] font-semibold shadow-sm'
+                  : 'text-slate-200 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Snowflake className="w-3.5 h-3.5 shrink-0" />
+              <span>Navidad</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => selectHeroTheme('remote')}
+              className={`tv-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                heroTheme === 'remote'
+                  ? 'bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] text-[#061104] font-semibold shadow-sm'
+                  : 'text-slate-200 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <MonitorPlay className="w-3.5 h-3.5 shrink-0" />
+              <span>Control TV</span>
+            </button>
+          </div>
+        )}
 
         <div className="relative z-10 w-full p-6 sm:p-10 lg:p-12 pt-16 sm:pt-12 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl space-y-3.5">
@@ -413,6 +454,127 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
           )}
         </div>
       </section>
+
+      {/* HOLIDAY SPECIAL RAIL: GAITAS, PARRANDAS Y CINE EN FAMILIA (ONLY WHEN GLOBAL MODO NAVIDAD IS ON) */}
+      {christmasEnabled && holidayItems.length > 0 && (
+        <section className="space-y-3.5">
+          <RailHeader
+            title="Especial de Navidad · Gaitas, Parrandas y Familia"
+            subtitle={christmasGreeting}
+            icon={Music}
+            iconColorClass="text-amber-300"
+            actionLabel="Escuchar Radio FM"
+            onAction={() => onOpenRadio()}
+            onScrollLeft={() => scrollRail(holidayRailRef, -1)}
+            onScrollRight={() => scrollRail(holidayRailRef, 1)}
+          />
+
+          <div
+            ref={holidayRailRef}
+            className="flex gap-4 overflow-x-auto tv-scroll py-2 px-1 -mx-1 scroll-smooth"
+          >
+            {holidayItems.map((item) => {
+              if (item.kind === 'radio') {
+                const station = item.station;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onOpenRadio(station.id)}
+                    className="tv-focus group w-[256px] sm:w-[276px] shrink-0 rounded-xl overflow-hidden bg-[#101C16]/94 border border-amber-300/24 hover:border-amber-300/65 text-left transition-all cursor-pointer flex flex-col"
+                  >
+                    <div className="relative aspect-video w-full overflow-hidden bg-[#07110E]">
+                      <ResolvedCoverImage
+                        src={station.coverUrl}
+                        fallback={ARTWORK_ASSETS.heroSmartTvNavidad}
+                        alt={station.name}
+                        className="w-full h-full object-cover opacity-80 transition-transform duration-300 group-hover:scale-105"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/95 via-[#06100C]/35 to-transparent" />
+                      <div className="absolute bottom-2.5 inset-x-3 flex items-end justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold text-amber-300 truncate">
+                            Gaitas y Parrandas · {station.frequency || 'FM'}
+                          </p>
+                          <p className="font-display text-sm font-bold text-white truncate leading-snug">
+                            {station.name}
+                          </p>
+                        </div>
+                        <span className="w-8 h-8 rounded-lg bg-amber-400 text-[#091105] flex items-center justify-center shrink-0">
+                          <Play className="w-4 h-4 fill-current" />
+                        </span>
+                      </div>
+                    </div>
+                    <div className="px-3.5 py-2.5 flex items-center gap-1.5 text-xs text-slate-300 truncate">
+                      <Radio className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span className="truncate">{station.city}</span>
+                      <span aria-hidden="true" className="text-slate-500">·</span>
+                      <span className="text-emerald-300 shrink-0">{station.genre}</span>
+                    </div>
+                  </button>
+                );
+              }
+
+              const mov = item.movie;
+              const locked = PLAN_RANK[viewerPlan] < PLAN_RANK[mov.minPlan];
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onOpenMovie(mov.id)}
+                  className="tv-focus group w-[256px] sm:w-[276px] shrink-0 rounded-xl overflow-hidden bg-[#101C16]/94 border border-amber-300/24 hover:border-amber-300/65 text-left transition-all cursor-pointer flex flex-col"
+                >
+                  <div className="relative aspect-video w-full overflow-hidden bg-[#07110E]">
+                    {mov.posterUrl ? (
+                      <img
+                        src={mov.posterUrl}
+                        alt={mov.title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center p-4 bg-gradient-to-br from-[#17281F] to-[#08120E]">
+                        <Film className="w-7 h-7 text-amber-300/80 mb-1.5" />
+                        <span className="font-display text-sm font-semibold text-white text-center line-clamp-1">
+                          {mov.title}
+                        </span>
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/95 via-black/30 to-transparent" />
+                    <div className="absolute bottom-2.5 inset-x-3 flex items-end justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold text-rose-300 truncate">
+                          Cine en Familia · {mov.genre}
+                        </p>
+                        <p className="font-display text-sm font-bold text-white truncate leading-snug">
+                          {mov.title}
+                        </p>
+                      </div>
+                      {locked ? (
+                        <Lock className="w-4 h-4 text-amber-300 shrink-0 mb-0.5" />
+                      ) : (
+                        <span className="w-8 h-8 rounded-lg bg-[#6BBF1A] text-[#061104] flex items-center justify-center shrink-0">
+                          <Play className="w-4 h-4 fill-current" />
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="px-3.5 py-2.5 flex items-center gap-1.5 text-xs text-slate-300 truncate">
+                    <Clapperboard className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                    <span className="font-mono tabular-nums">{mov.year}</span>
+                    <span aria-hidden="true" className="text-slate-500">·</span>
+                    <span className="font-mono tabular-nums">{mov.durationMin} min</span>
+                    <span aria-hidden="true" className="text-slate-500">·</span>
+                    <span className="text-amber-200">{mov.quality}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* RAIL 1: FAVORITES / RECENTLY WATCHED / LIVE CHANNELS */}
       <section className="space-y-3.5">

@@ -1,13 +1,13 @@
 import React, { useId, useState } from 'react';
 import { BRAND_LOGO_PATH } from '../lib/defaultChannels';
-import { useHeroTheme } from '../lib/seasonalTheme';
+import { useSeasonalSettings } from '../lib/seasonalTheme';
 
 interface MajaguasLogoProps {
   /** Height & styling classes applied directly to the logo <img> */
   imgClassName?: string;
   /** Optional text size classes if image fails to load */
   fallbackClassName?: string;
-  /** Force showing or hiding the Christmas hat; defaults to active Navidad theme */
+  /** Force showing or hiding the Christmas hat; defaults to global Modo Navidad setting */
   christmasHat?: boolean;
   alt?: string;
 }
@@ -15,7 +15,7 @@ interface MajaguasLogoProps {
 /**
  * Official Majaguas.net16 C.A transparent brand logo with an optional,
  * finely shaded vector Santa hat perched naturally on the green globe
- * whenever Christmas mode ("Navidad") is active.
+ * whenever global Christmas mode ("Modo Navidad") is active.
  */
 export const MajaguasLogo: React.FC<MajaguasLogoProps> = ({
   imgClassName = 'h-10 md:h-11 w-auto object-contain drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]',
@@ -23,11 +23,11 @@ export const MajaguasLogo: React.FC<MajaguasLogoProps> = ({
   christmasHat,
   alt = 'Majaguas.net16 C.A',
 }) => {
-  const [heroTheme] = useHeroTheme();
+  const { christmasEnabled } = useSeasonalSettings();
   const [logoError, setLogoError] = useState(false);
   const uid = useId().replace(/:/g, '');
 
-  const showHat = christmasHat ?? heroTheme === 'navidad';
+  const showHat = christmasHat ?? christmasEnabled;
 
   if (logoError) {
     return (

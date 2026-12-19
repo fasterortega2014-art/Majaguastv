@@ -16,9 +16,11 @@ import {
   Heart,
   Disc3,
   Headphones,
+  Snowflake,
 } from 'lucide-react';
 import { RADIO_GENRES, type RadioGenre, type RadioStation } from '../types/tv';
 import { ARTWORK_ASSETS, BRAND_LOGO_PATH } from '../lib/defaultChannels';
+import { useSeasonalSettings } from '../lib/seasonalTheme';
 
 interface RadioSectionProps {
   stations: RadioStation[];
@@ -48,8 +50,11 @@ function readSavedRadioId(): string {
   }
 }
 
+const FESTIVE_RADIO_PATTERN = /gaita|parranda|navidad|diciembre|rumba|fiesta|salsa|candela|tropical|llanera|portuguesa/i;
+
 export const RadioSection: React.FC<RadioSectionProps> = ({ stations, initialStationId }) => {
-  const [selectedGenre, setSelectedGenre] = useState<'Todas' | RadioGenre>('Todas');
+  const { christmasEnabled } = useSeasonalSettings();
+  const [selectedGenre, setSelectedGenre] = useState<'Todas' | 'Gaitas y Parrandas' | RadioGenre>('Todas');
   const [activeId, setActiveId] = useState<string>(
     () =>
       (initialStationId && stations.some((s) => s.id === initialStationId)
@@ -90,11 +95,22 @@ export const RadioSection: React.FC<RadioSectionProps> = ({ stations, initialSta
     return RADIO_GENRES.filter((g) => present.has(g));
   }, [stations]);
 
-  const filteredStations = useMemo(
-    () =>
-      stations.filter((s) => selectedGenre === 'Todas' || s.genre === selectedGenre),
-    [stations, selectedGenre]
-  );
+  useEffect(() => {
+    if (!christmasEnabled && selectedGenre === 'Gaitas y Parrandas') {
+      setSelectedGenre('Todas');
+    }
+  }, [christmasEnabled, selectedGenre]);
+
+  const filteredStations = useMemo(() => {
+    if (selectedGenre === 'Todas') return stations;
+    if (selectedGenre === 'Gaitas y Parrandas') {
+      const matched = stations.filter((s) =>
+        FESTIVE_RADIO_PATTERN.test(`${s.name} ${s.tagline} ${s.genre} ${s.city}`)
+      );
+      return matched.length > 0 ? matched : stations;
+    }
+    return stations.filter((s) => s.genre === selectedGenre);
+  }, [stations, selectedGenre]);
 
   const cleanupAudio = useCallback(() => {
     if (hlsRef.current) {
@@ -374,6 +390,24 @@ export const RadioSection: React.FC<RadioSectionProps> = ({ stations, initialSta
         </div>
 
         <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0D1B16]/90 border border-amber-200/15 overflow-x-auto max-w-full">
+          {christmasEnabled && (
+            <button
+              type="button"
+              onClick={() => setSelectedGenre('Gaitas y Parrandas')}
+              className={`tv-focus inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                selectedGenre === 'Gaitas y Parrandas'
+                  ? 'bg-gradient-to-r from-amber-400 to-amber-300 text-[#091105] font-semibold'
+                  : 'text-amber-200 hover:text-white'
+              }`}
+            >
+              <Snowflake
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  selectedGenre === 'Gaitas y Parrandas' ? 'text-[#091105]' : 'text-amber-300'
+                }`}
+              />
+              <span>Gaitas y Parrandas</span>
+            </button>
+          )}
           {(['Todas', ...availableGenres] as const).map((genre) => {
             const active = selectedGenre === genre;
             const { Icon, colorClass } = RADIO_GENRE_META[genre];

@@ -344,6 +344,19 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSeasonalSettings(data) {
+      return data.keys().hasAll(['christmasEnabled', 'christmasGreeting', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['christmasEnabled', 'christmasGreeting', 'updatedBy', 'updatedAt'])
+        && data.christmasEnabled is bool
+        && data.christmasGreeting is string
+        && data.christmasGreeting.size() >= 1
+        && data.christmasGreeting.size() <= 120
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Collection: /admins/{adminId}
     // ---------------------------------------------------------
@@ -738,6 +751,36 @@ service cloud.firestore {
         && isValidId(userId)
         && isValidId(channelId)
         && (isOwner(userId) || isAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /appSettings/{settingId} (Global Seasonal Mode)
+    // ---------------------------------------------------------
+    match /appSettings/{settingId} {
+      // Non-PII public branding theme flag read by Login, Splash, and Smart TV clients
+      allow get: if isValidId(settingId) && settingId == 'seasonal';
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(settingId)
+        && settingId == 'seasonal'
+        && isValidSeasonalSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(settingId)
+        && settingId == 'seasonal'
+        && isValidSeasonalSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'christmasEnabled', 'christmasGreeting', 'updatedBy', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if false;
     }
   }
 }

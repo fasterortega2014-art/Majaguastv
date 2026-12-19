@@ -43,6 +43,7 @@ import { SmartTVApp } from './components/SmartTVApp';
 import { SplashScreen, shouldShowLaunchSplash } from './components/SplashScreen';
 import { useGlobalSpatialNavigation } from './hooks/useGlobalSpatialNavigation';
 import { useAutoUpdate } from './hooks/useAutoUpdate';
+import { startGlobalSeasonalSync } from './lib/seasonalTheme';
 
 function SmartTVRoot() {
   const [authReady, setAuthReady] = useState(false);
@@ -66,6 +67,7 @@ function SmartTVRoot() {
 
   useEffect(() => {
     testConnection();
+    return startGlobalSeasonalSync();
   }, []);
 
   // Auth Readiness Gate

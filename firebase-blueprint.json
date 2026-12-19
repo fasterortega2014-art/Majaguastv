@@ -749,6 +749,31 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SeasonalSettings": {
+      "title": "Global Seasonal Theme Settings",
+      "description": "Global Christmas Mode switch and holiday greeting controlled by Majaguas.net16 C.A administrators and synced live to all connected Smart TVs.",
+      "type": "object",
+      "properties": {
+        "christmasEnabled": {
+          "type": "boolean"
+        },
+        "christmasGreeting": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["christmasEnabled", "christmasGreeting", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -799,6 +824,10 @@
     "/users/{userId}/watchHistory/{channelId}": {
       "schema": { "$ref": "#/entities/WatchHistoryEntry" },
       "description": "Private recently watched TV channels for a specific authenticated viewer."
+    },
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SeasonalSettings" },
+      "description": "Global non-sensitive Smart TV seasonal settings (Christmas mode & welcome greeting) synchronized to all clients."
     }
   }
 }

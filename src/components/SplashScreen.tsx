@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { ARTWORK_ASSETS } from '../lib/defaultChannels';
+import { useSeasonalSettings } from '../lib/seasonalTheme';
 import { MajaguasLogo } from './MajaguasLogo';
 
 const SPLASH_SESSION_KEY = 'majaguas_tv_splash_seen_v1';
-const SPLASH_HOLD_MS = 1350;
+const SPLASH_HOLD_MS = 1450;
 const SPLASH_FADE_MS = 320;
 
 interface SplashScreenProps {
@@ -11,11 +12,12 @@ interface SplashScreenProps {
 }
 
 /**
- * Brief, non-blocking animated Majaguas.net16 C.A launch intro (1.6s total).
- * Plays once per session, respects prefers-reduced-motion, and dismisses
- * immediately on click or Smart TV remote key press.
+ * Brief, non-blocking animated Majaguas.net16 C.A launch intro.
+ * Plays once per session, respects prefers-reduced-motion, displays the global
+ * Christmas greeting when Modo Navidad is active, and dismisses immediately on click/key.
  */
 export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
+  const { christmasEnabled, christmasGreeting } = useSeasonalSettings();
   const [fadingOut, setFadingOut] = useState(false);
 
   useEffect(() => {
@@ -77,14 +79,16 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
       />
       <div className="absolute inset-0 bg-gradient-to-t from-[#050E0A] via-[#07140E]/82 to-[#050E0A]/90" />
 
-      {/* Subtle centered emerald ambient glow behind brand mark */}
+      {/* Subtle centered ambient glow behind brand mark */}
       <div
         aria-hidden="true"
-        className="absolute w-[420px] h-[220px] rounded-full bg-[#6BBF1A]/14 blur-3xl pointer-events-none"
+        className={`absolute w-[440px] h-[230px] rounded-full blur-3xl pointer-events-none ${
+          christmasEnabled ? 'bg-amber-400/14' : 'bg-[#6BBF1A]/14'
+        }`}
       />
 
-      {/* Brand Mark + Clean Unboxed Tagline */}
-      <div className="relative z-10 flex flex-col items-center text-center max-w-md w-full splash-logo-anim">
+      {/* Brand Mark + Holiday Greeting or Classic Tagline */}
+      <div className="relative z-10 flex flex-col items-center text-center max-w-lg w-full splash-logo-anim">
         <div className="pt-4">
           <MajaguasLogo
             imgClassName="h-24 sm:h-28 w-auto object-contain drop-shadow-[0_12px_36px_rgba(0,0,0,0.85)]"
@@ -92,12 +96,25 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           />
         </div>
 
-        <p className="mt-5 font-display text-base sm:text-lg font-semibold tracking-wide text-white">
-          Televisión por Fibra Óptica
-        </p>
-        <p className="mt-1 text-xs sm:text-sm text-amber-200/85">
-          Las Majaguas · Portuguesa · Venezuela
-        </p>
+        {christmasEnabled ? (
+          <>
+            <p className="mt-5 font-display text-lg sm:text-xl font-bold tracking-tight text-amber-200 drop-shadow-[0_2px_12px_rgba(0,0,0,0.75)]">
+              {christmasGreeting}
+            </p>
+            <p className="mt-1.5 text-xs sm:text-sm text-slate-200/85">
+              Televisión por Fibra Óptica · Las Majaguas · Portuguesa
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="mt-5 font-display text-base sm:text-lg font-semibold tracking-wide text-white">
+              Televisión por Fibra Óptica
+            </p>
+            <p className="mt-1 text-xs sm:text-sm text-amber-200/85">
+              Las Majaguas · Portuguesa · Venezuela
+            </p>
+          </>
+        )}
 
         {/* Sleek Emerald-to-Gold Progress Line */}
         <div className="mt-7 w-48 sm:w-56 h-1 rounded-full bg-white/10 overflow-hidden">

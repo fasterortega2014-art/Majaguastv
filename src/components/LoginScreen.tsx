@@ -21,7 +21,9 @@ import {
 } from '../lib/firebase';
 import { submitSelfRegistrationRequest } from '../lib/tvService';
 import { ARTWORK_ASSETS } from '../lib/defaultChannels';
+import { useSeasonalSettings } from '../lib/seasonalTheme';
 import { MajaguasLogo } from './MajaguasLogo';
+import { SubtleSnowfall } from './ChristmasDecor';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface LoginScreenProps {
@@ -39,6 +41,7 @@ const TV_KEY_ROWS = [
 ];
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
+  const { christmasEnabled, christmasGreeting } = useSeasonalSettings();
   const [mode, setMode] = useState<AuthMode>('login');
   const [adminPortalMode, setAdminPortalMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -449,6 +452,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
         <div className="absolute inset-0 bg-gradient-to-t from-[#07110E] via-[#07110E]/25 to-[#06110D]/55" />
       </div>
 
+      {/* Subtle snowfall strictly on Login & Inicio when global Modo Navidad is active */}
+      <SubtleSnowfall positioning="absolute" />
+
       {/* Subtle golden savanna top accent line */}
       <div className="relative z-10 h-0.5 w-full shrink-0 bg-gradient-to-r from-[#6BBF1A] via-[#F59E0B] to-[#6BBF1A] opacity-80" />
 
@@ -478,7 +484,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
               <>
                 <div className="space-y-2.5 lg:space-y-3.5 max-w-xl">
                   <p className="text-xs lg:text-sm font-semibold text-amber-300 tracking-wide drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]">
-                    Televisión Digital del Llano · Fibra Óptica Majaguas.net16
+                    {christmasEnabled
+                      ? christmasGreeting
+                      : 'Televisión Digital del Llano · Fibra Óptica Majaguas.net16'}
                   </p>
                   <h1 className="font-display text-2xl sm:text-3xl lg:text-[2.75rem] xl:text-5xl font-bold text-white leading-[1.08] tracking-tight drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]">
                     Tu televisión en vivo, directo en tu Smart TV.
