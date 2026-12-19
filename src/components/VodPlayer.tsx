@@ -37,6 +37,7 @@ import {
   cycleQualityMode,
   useQualityMode,
 } from '../lib/bandwidthManager';
+import { detectEventPlatform, resolveLiveStream } from '../lib/liveEmbeds';
 
 interface VodPlayerProps {
   movie: Movie;
@@ -98,6 +99,12 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
   const [translatingLiveCue, setTranslatingLiveCue] = useState(false);
 
   const isLocked = PLAN_RANK[viewerPlan] < PLAN_RANK[movie.minPlan];
+  const youtubeEmbedUrl = useMemo(() => {
+    if (detectEventPlatform(movie.streamUrl) !== 'youtube') return null;
+    const resolved = resolveLiveStream(movie.streamUrl);
+    return resolved.mode === 'iframe' ? resolved.embedUrl : null;
+  }, [movie.streamUrl]);
+  const isYouTubeEmbed = Boolean(youtubeEmbedUrl);
   const hasExternalUrl = Boolean(movie.subtitleUrl && movie.subtitleUrl.trim());
   const hasAnySubtitles = externalCues.length > 0 || embeddedTracks.length > 0;
 
@@ -211,6 +218,16 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
 
   // 3. Video + HLS initialization & embedded subtitle track auto-detection
   useEffect(() => {
+    if (isYouTubeEmbed) {
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+      setStreamState('playing');
+      setIsPlaying(true);
+      return;
+    }
+
     const video = videoRef.current;
     if (!video || isLocked) {
       if (hlsRef.current) {
@@ -567,16 +584,28 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
       className="relative aspect-video w-full rounded-2xl overflow-hidden bg-[#050C09] border border-amber-200/20 shadow-[0_20px_60px_rgba(0,0,0,0.6)] group select-none"
     >
       {!isLocked && (
-        <video
-          ref={videoRef}
-          playsInline
-          preload="metadata"
-          onPlaying={() => {
-            setIsPlaying(true);
-            setStreamState('playing');
-          }}
-          className="w-full h-full object-contain bg-black"
-        />
+        isYouTubeEmbed && youtubeEmbedUrl ? (
+          <iframe
+            key={`${movie.id}_${reloadNonce}`}
+            src={youtubeEmbedUrl}
+            title={movie.title}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+            className="w-full h-full border-0 bg-black"
+          />
+        ) : (
+          <video
+            ref={videoRef}
+            playsInline
+            preload="metadata"
+            onPlaying={() => {
+              setIsPlaying(true);
+              setStreamState('playing');
+            }}
+            className="w-full h-full object-contain bg-black"
+          />
+        )
       )}
 
       {onClose && (
@@ -584,8 +613,8 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
           type="button"
           onClick={onClose}
           aria-label="Cerrar reproductor de película"
-          className={`tv-focus absolute top-4 right-4 z-30 w-10 h-10 rounded-lg bg-[#07110E]/80 hover:bg-[#07110E] border border-amber-200/20 text-white flex items-center justify-center transition-opacity cursor-pointer ${
-            showOverlayBar ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          className={`tv-focus absolute top-4 right-4 z-30 w-10 h-10 rounded-lg bg-[#07110E]/85 hover:bg-[#07110E] border border-amber-200/25 text-white flex items-center justify-center transition-opacity cursor-pointer ${
+            isYouTubeEmbed || showOverlayBar ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
         >
           <X className="w-5 h-5" />
@@ -824,7 +853,8 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
         </div>
       )}
 
-      {/* VOD Controls Overlay */}
+      {/* VOD Controls Overlay (native HTML5 / HLS only; YouTube uses its official embed controls) */}
+      {!isYouTubeEmbed && (
       <div
         className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/72 to-transparent pt-14 pb-5 px-5 md:px-7 transition-opacity duration-300 ${
           showOverlayBar ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
@@ -1022,6 +1052,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 };

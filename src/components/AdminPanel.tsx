@@ -90,6 +90,7 @@ import {
   saveGlobalSeasonalSettings,
   useSeasonalSettings,
 } from '../lib/seasonalTheme';
+import { getYouTubePosterUrl } from '../lib/liveEmbeds';
 
 interface AdminPanelProps {
   channels: Channel[];
@@ -2215,16 +2216,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-300">
-                  URL del Video en Streaming (.m3u8 o .mp4 HTTPS)
+                  URL del Video (.m3u8, .mp4 o enlace de YouTube HTTPS)
                 </label>
                 <input
                   required
                   type="url"
                   value={movStreamUrl}
-                  onChange={(e) => setMovStreamUrl(e.target.value)}
-                  placeholder="https://cdn.majaguas.net16/vod/pelicula.m3u8"
+                  onChange={(e) => {
+                    const nextUrl = e.target.value;
+                    setMovStreamUrl(nextUrl);
+                    if (!movPosterUrl.trim()) {
+                      const ytThumb = getYouTubePosterUrl(nextUrl);
+                      if (ytThumb) setMovPosterUrl(ytThumb);
+                    }
+                  }}
+                  placeholder="https://www.youtube.com/watch?v=... o https://.../pelicula.mp4"
                   className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
                 />
+                <p className="text-[11px] text-slate-400">
+                  Si pegas un enlace de YouTube público con inserción permitida, la portada se llena automáticamente.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

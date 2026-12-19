@@ -20,37 +20,51 @@ export interface ResolvedLiveStream {
  * - https://www.youtube.com/embed/VIDEO_ID
  * - https://www.youtube.com/channel/CHANNEL_ID/live
  */
-function resolveYouTubeEmbed(rawUrl: string): string | null {
+export function extractYouTubeVideoId(rawUrl: string): string | null {
   try {
-    const parsed = new URL(rawUrl);
+    const parsed = new URL(rawUrl.trim());
     const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
 
     if (host === 'youtu.be') {
       const id = parsed.pathname.split('/').filter(Boolean)[0];
-      if (id && /^[a-zA-Z0-9_-]{6,20}$/.test(id)) {
-        return `https://www.youtube.com/embed/${id}?autoplay=1&rel=0&modestbranding=1&playsinline=1`;
-      }
-      return null;
+      return id && /^[a-zA-Z0-9_-]{6,20}$/.test(id) ? id : null;
     }
 
     if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
       const parts = parsed.pathname.split('/').filter(Boolean);
-
-      // /watch?v=VIDEO_ID
       const vParam = parsed.searchParams.get('v');
-      if (vParam && /^[a-zA-Z0-9_-]{6,20}$/.test(vParam)) {
-        return `https://www.youtube.com/embed/${vParam}?autoplay=1&rel=0&modestbranding=1&playsinline=1`;
-      }
+      if (vParam && /^[a-zA-Z0-9_-]{6,20}$/.test(vParam)) return vParam;
 
-      // /live/VIDEO_ID, /shorts/VIDEO_ID, /embed/VIDEO_ID
       if (
         (parts[0] === 'live' || parts[0] === 'shorts' || parts[0] === 'embed') &&
         parts[1] &&
         /^[a-zA-Z0-9_-]{6,20}$/.test(parts[1])
       ) {
-        return `https://www.youtube.com/embed/${parts[1]}?autoplay=1&rel=0&modestbranding=1&playsinline=1`;
+        return parts[1];
       }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
+export function getYouTubePosterUrl(rawUrl: string): string | null {
+  const id = extractYouTubeVideoId(rawUrl);
+  return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
+}
+
+function resolveYouTubeEmbed(rawUrl: string): string | null {
+  const videoId = extractYouTubeVideoId(rawUrl);
+  if (videoId) {
+    return `https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1&playsinline=1`;
+  }
+
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+      const parts = parsed.pathname.split('/').filter(Boolean);
       // /channel/UC.../live
       if (parts[0] === 'channel' && parts[1] && /^UC[a-zA-Z0-9_-]{10,40}$/.test(parts[1])) {
         return `https://www.youtube.com/embed/live_stream?channel=${parts[1]}&autoplay=1&rel=0&modestbranding=1&playsinline=1`;
