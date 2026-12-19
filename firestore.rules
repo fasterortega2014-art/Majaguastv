@@ -157,7 +157,11 @@ service cloud.firestore {
         && data.streamUrl is string && data.streamUrl.size() >= 8 && data.streamUrl.size() <= 512
         && data.streamUrl.matches('^https?://.+')
         && data.posterUrl is string && data.posterUrl.size() <= 512
-        && (data.posterUrl == '' || data.posterUrl.matches('^(/|https?://).+'))
+        && (
+          data.posterUrl == ''
+          || data.posterUrl.matches('^(/|https?://).+')
+          || data.posterUrl.matches('^media://[a-zA-Z0-9_\\-]{3,80}$')
+        )
         && (!('language' in data) || data.language in ['Español', 'Inglés', 'Subtitulada', 'Otro idioma'])
         && (!('subtitleUrl' in data) || (
           data.subtitleUrl is string

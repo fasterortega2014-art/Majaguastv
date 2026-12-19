@@ -12,7 +12,6 @@ import {
   MapPin,
   Video,
   LayoutGrid,
-  Film,
   Snowflake,
   MonitorPlay,
   Music,
@@ -31,6 +30,7 @@ import { ARTWORK_ASSETS, resolveBundledAssetUrl } from '../lib/defaultChannels';
 import { useResolvedMediaUrl } from '../lib/mediaStorage';
 import { useHeroTheme, useSeasonalSettings } from '../lib/seasonalTheme';
 import { ChannelCoverArtwork } from './ChannelCoverArtwork';
+import { MoviePosterArtwork } from './MoviePosterArtwork';
 import { SubtleSnowfall } from './ChristmasDecor';
 
 interface HomeHubSectionProps {
@@ -525,24 +525,8 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
                   className="tv-focus group w-[256px] sm:w-[276px] shrink-0 rounded-xl overflow-hidden bg-[#101C16]/94 border border-amber-300/24 hover:border-amber-300/65 text-left transition-all cursor-pointer flex flex-col"
                 >
                   <div className="relative aspect-video w-full overflow-hidden bg-[#07110E]">
-                    {mov.posterUrl ? (
-                      <img
-                        src={mov.posterUrl}
-                        alt={mov.title}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center p-4 bg-gradient-to-br from-[#17281F] to-[#08120E]">
-                        <Film className="w-7 h-7 text-amber-300/80 mb-1.5" />
-                        <span className="font-display text-sm font-semibold text-white text-center line-clamp-1">
-                          {mov.title}
-                        </span>
-                      </div>
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/95 via-black/30 to-transparent" />
+                    <MoviePosterArtwork movie={mov} variant="backdrop" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/95 via-black/25 to-transparent" />
                     <div className="absolute bottom-2.5 inset-x-3 flex items-end justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-[11px] font-semibold text-rose-300 truncate">
@@ -786,45 +770,30 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
                   key={mov.id}
                   type="button"
                   onClick={() => onOpenMovie(mov.id)}
-                  className="tv-focus group w-[264px] sm:w-[288px] shrink-0 rounded-xl overflow-hidden bg-[#0D1B16]/92 border border-amber-200/14 hover:border-violet-400/50 text-left transition-all cursor-pointer flex flex-col"
+                  className="tv-focus group w-[170px] sm:w-[192px] shrink-0 rounded-xl overflow-hidden bg-[#0A1511]/92 border border-white/10 hover:border-[#85E62E]/55 text-left transition-all duration-200 hover:-translate-y-1 cursor-pointer flex flex-col"
                 >
-                  <div className="relative aspect-video w-full overflow-hidden bg-[#07110E]">
-                    {mov.posterUrl ? (
-                      <img
-                        src={mov.posterUrl}
-                        alt={mov.title}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center p-4 bg-gradient-to-br from-[#13261F] to-[#08120E]">
-                        <Film className="w-7 h-7 text-violet-300/80 mb-1.5" />
-                        <span className="font-display text-sm font-semibold text-white text-center line-clamp-1">
-                          {mov.title}
-                        </span>
-                      </div>
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/94 via-black/28 to-transparent" />
-                    <div className="absolute bottom-2.5 inset-x-3 flex items-end justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-display text-sm font-bold text-white truncate">
-                          {mov.title}
-                        </p>
-                        <p className="text-[11px] text-slate-200/85 truncate mt-0.5">
-                          {mov.genre} · <span className="font-mono tabular-nums">{mov.year}</span> ·{' '}
-                          <span className="font-mono tabular-nums">{mov.durationMin} min</span>
-                        </p>
-                      </div>
+                  <div className="relative aspect-[2/3] w-full overflow-hidden bg-[#070E0B]">
+                    <MoviePosterArtwork movie={mov} variant="poster" />
+                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 group-focus-visible:bg-black/40 transition-colors duration-200 flex items-center justify-center">
                       {locked ? (
-                        <Lock className="w-4 h-4 text-amber-300 shrink-0 mb-0.5" />
+                        <span className="w-10 h-10 rounded-full bg-[#08120E]/85 border border-amber-300/40 text-amber-300 flex items-center justify-center">
+                          <Lock className="w-4 h-4" />
+                        </span>
                       ) : (
-                        <span className="w-8 h-8 rounded-lg bg-[#6BBF1A] text-[#061104] flex items-center justify-center shrink-0">
-                          <Play className="w-4 h-4 fill-current" />
+                        <span className="w-11 h-11 rounded-full bg-[#7EE32A] text-[#051004] flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 group-focus-visible:opacity-100 group-focus-visible:scale-100 shadow-[0_10px_24px_rgba(0,0,0,0.6)] transition-all duration-200">
+                          <Play className="w-4 h-4 fill-current ml-0.5" />
                         </span>
                       )}
                     </div>
+                  </div>
+                  <div className="p-3 space-y-0.5 bg-[#0A1511]">
+                    <p className="font-display text-sm font-semibold text-white truncate group-hover:text-[#9AF048] transition-colors">
+                      {mov.title}
+                    </p>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {mov.genre} · <span className="font-mono tabular-nums">{mov.year}</span> ·{' '}
+                      <span className="font-mono">{mov.quality}</span>
+                    </p>
                   </div>
                 </button>
               );

@@ -366,7 +366,10 @@ function normalizeMoviePayload(input: MovieInput) {
     throw new Error('La URL de la película debe comenzar con http:// o https://');
   }
   const rawPoster = input.posterUrl.trim().slice(0, SCHEMA_LIMITS.ARTWORK_URL_MAX);
-  const safePoster = rawPoster === '' || /^(\/|https?:\/\/).+/.test(rawPoster) ? rawPoster : '';
+  const safePoster =
+    rawPoster === '' || /^(\/|https?:\/\/).+/.test(rawPoster) || isUploadedMediaUri(rawPoster)
+      ? rawPoster
+      : '';
 
   const rawSub = (input.subtitleUrl || '').trim().slice(0, SCHEMA_LIMITS.STREAM_URL_MAX);
   const safeSub =
@@ -470,12 +473,19 @@ export async function updateMovie(movieId: string, input: MovieInput): Promise<v
   }
 }
 
-export async function removeMovie(movieId: string, subtitleUrl?: string): Promise<void> {
+export async function removeMovie(
+  movieId: string,
+  subtitleUrl?: string,
+  posterUrl?: string
+): Promise<void> {
   const path = `movies/${movieId}`;
   try {
     await deleteDoc(doc(db, 'movies', movieId));
     if (subtitleUrl && isUploadedMediaUri(subtitleUrl)) {
       await deleteUploadedMediaAsset(subtitleUrl).catch(() => {});
+    }
+    if (posterUrl && isUploadedMediaUri(posterUrl)) {
+      await deleteUploadedMediaAsset(posterUrl).catch(() => {});
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);

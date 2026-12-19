@@ -295,7 +295,8 @@
         },
         "posterUrl": {
           "type": "string",
-          "maxLength": 512
+          "maxLength": 512,
+          "description": "Optional poster image URL (https://..., /..., or uploaded media://<assetId>)"
         },
         "language": {
           "type": "string",

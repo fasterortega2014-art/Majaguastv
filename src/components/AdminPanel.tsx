@@ -23,6 +23,7 @@ import {
   Building2,
   Snowflake,
   Save,
+  ImagePlus,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -48,6 +49,7 @@ import { BroadcastAdminTab } from './BroadcastAdminTab';
 import { RadioAdminTab } from './RadioAdminTab';
 import { EventsAdminTab } from './EventsAdminTab';
 import { CompanyChannelAdminTab } from './CompanyChannelAdminTab';
+import { MoviePosterArtwork, isGenericPlaceholderPoster } from './MoviePosterArtwork';
 import {
   listSubscribersAdmin,
   createSubscriberRecord,
@@ -74,6 +76,7 @@ import {
   type ParsedM3UResult,
 } from '../lib/defaultChannels';
 import {
+  uploadAdMediaFile,
   uploadSubtitleVtt,
   isUploadedMediaUri,
   deleteUploadedMediaAsset,
@@ -253,6 +256,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [movSynopsis, setMovSynopsis] = useState('');
   const [movStreamUrl, setMovStreamUrl] = useState('');
   const [movPosterUrl, setMovPosterUrl] = useState('');
+  const [posterUploading, setPosterUploading] = useState(false);
+  const [posterUploadPct, setPosterUploadPct] = useState(0);
+  const [posterError, setPosterError] = useState<string | null>(null);
   const [movLanguage, setMovLanguage] = useState<MovieLanguage>('Español');
   const [movSubtitleUrl, setMovSubtitleUrl] = useState('');
   const [movAutoTranslateSub, setMovAutoTranslateSub] = useState(true);
@@ -722,10 +728,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setMovDuration(95);
     setMovSynopsis('');
     setMovStreamUrl('');
-    setMovPosterUrl(ARTWORK_ASSETS.cinema);
-    setMovLanguage('Inglés');
+    setMovPosterUrl('');
+    setPosterUploading(false);
+    setPosterUploadPct(0);
+    setPosterError(null);
+    setMovLanguage('Español');
     setMovSubtitleUrl('');
-    setMovAutoTranslateSub(true);
+    setMovAutoTranslateSub(false);
     setSubProcessing(false);
     setSubProgressPct(0);
     setSubProgressLabel('');
@@ -745,7 +754,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setMovDuration(mov.durationMin);
     setMovSynopsis(mov.synopsis);
     setMovStreamUrl(mov.streamUrl);
-    setMovPosterUrl(mov.posterUrl);
+    setMovPosterUrl(isGenericPlaceholderPoster(mov.posterUrl) ? '' : mov.posterUrl);
+    setPosterUploading(false);
+    setPosterUploadPct(0);
+    setPosterError(null);
     setMovLanguage(mov.language || 'Español');
     setMovSubtitleUrl(mov.subtitleUrl || '');
     setMovAutoTranslateSub((mov.language || 'Español') !== 'Español');
@@ -764,6 +776,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setMovMinPlan(mov.minPlan);
     setMovIsActive(mov.isActive);
     setMovModalOpen(true);
+  };
+
+  const handleMoviePosterUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/') && !/\.(jpg|jpeg|png|webp|gif)$/i.test(file.name)) {
+      setPosterError('Selecciona una imagen JPG, PNG o WebP para la portada.');
+      return;
+    }
+
+    setPosterError(null);
+    setPosterUploading(true);
+    setPosterUploadPct(12);
+
+    try {
+      const previousPoster = movPosterUrl;
+      const uploaded = await uploadAdMediaFile(file, (pct) => {
+        setPosterUploadPct(pct);
+      });
+      if (previousPoster && isUploadedMediaUri(previousPoster) && previousPoster !== editingMov?.posterUrl) {
+        await deleteUploadedMediaAsset(previousPoster).catch(() => {});
+      }
+      setMovPosterUrl(uploaded.mediaUri);
+    } catch (err) {
+      setPosterError(err instanceof Error ? err.message : 'No se pudo subir la imagen de portada.');
+    } finally {
+      setPosterUploading(false);
+    }
   };
 
   const handleSubtitleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -882,9 +924,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       };
       if (editingMov && usingFirestoreMovies) {
         const oldSub = editingMov.subtitleUrl || '';
+        const oldPoster = editingMov.posterUrl || '';
         await updateMovie(editingMov.id, payload);
         if (oldSub && isUploadedMediaUri(oldSub) && oldSub !== movSubtitleUrl) {
           await deleteUploadedMediaAsset(oldSub).catch(() => {});
+        }
+        if (oldPoster && isUploadedMediaUri(oldPoster) && oldPoster !== movPosterUrl) {
+          await deleteUploadedMediaAsset(oldPoster).catch(() => {});
         }
         setBanner({ type: 'success', text: `Película "${movTitle}" actualizada.` });
       } else {
@@ -904,7 +950,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleDeleteMovie = async (mov: Movie) => {
     try {
-      await removeMovie(mov.id, mov.subtitleUrl);
+      await removeMovie(mov.id, mov.subtitleUrl, mov.posterUrl);
       setBanner({ type: 'success', text: `Película "${mov.title}" eliminada.` });
     } catch (err) {
       setBanner({
@@ -1790,11 +1836,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 {filteredMovies.map((mov) => (
                   <tr key={mov.id} className="hover:bg-white/[0.03] transition-colors">
                     <td className="py-3.5 px-4 max-w-xs">
-                      <p className="font-medium text-white truncate">{mov.title}</p>
-                      <p className="text-xs text-slate-400 truncate">
-                        {mov.language || 'Español'}
-                        {mov.subtitleUrl ? ' · Subtítulos ES cargados' : ''}
-                      </p>
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-12 rounded-md overflow-hidden border border-white/10 shrink-0 bg-[#070E0B]">
+                          <MoviePosterArtwork movie={mov} variant="mini" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-medium text-white truncate">{mov.title}</p>
+                          <p className="text-xs text-slate-400 truncate">
+                            {mov.language || 'Español'}
+                            {mov.subtitleUrl ? ' · Subtítulos ES cargados' : ''}
+                          </p>
+                        </div>
+                      </div>
                     </td>
                     <td className="py-3.5 px-4 text-slate-300">{mov.genre}</td>
                     <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-300">
@@ -2225,7 +2278,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   onChange={(e) => {
                     const nextUrl = e.target.value;
                     setMovStreamUrl(nextUrl);
-                    if (!movPosterUrl.trim()) {
+                    if (!movPosterUrl.trim() || isGenericPlaceholderPoster(movPosterUrl)) {
                       const ytThumb = getYouTubePosterUrl(nextUrl);
                       if (ytThumb) setMovPosterUrl(ytThumb);
                     }
@@ -2279,7 +2332,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-300">Calidad</label>
                   <select
@@ -2308,22 +2361,91 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     ))}
                   </select>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-300">Portada</label>
-                  <select
-                    value={ARTWORK_PRESETS.some((p) => p.value === movPosterUrl) ? movPosterUrl : '__custom'}
-                    onChange={(e) => {
-                      if (e.target.value !== '__custom') setMovPosterUrl(e.target.value);
-                    }}
-                    className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm text-white"
-                  >
-                    {ARTWORK_PRESETS.map((preset) => (
-                      <option key={preset.label} value={preset.value}>
-                        {preset.label}
-                      </option>
-                    ))}
-                    <option value="__custom">URL personalizada</option>
-                  </select>
+              </div>
+
+              {/* Movie Poster Studio Uploader & Live Preview */}
+              <div className="rounded-xl bg-[#091511] border border-amber-200/18 p-4">
+                <div className="flex flex-col sm:flex-row gap-4 items-start">
+                  <div className="w-24 aspect-[2/3] rounded-lg overflow-hidden border border-white/15 shrink-0 bg-[#070E0B] shadow-md">
+                    <MoviePosterArtwork
+                      movie={{
+                        id: editingMov?.id || 'preview',
+                        title: movTitle.trim() || 'Título de Película',
+                        genre: movGenre,
+                        year: movYear,
+                        durationMin: movDuration,
+                        quality: movQuality,
+                        posterUrl: movPosterUrl,
+                        streamUrl: movStreamUrl,
+                      }}
+                      variant="poster"
+                    />
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-2.5 w-full">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-white">Carátula / Portada de la Película</p>
+                      <div className="flex items-center gap-2">
+                        <label className="tv-focus inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#071104] text-xs font-semibold cursor-pointer whitespace-nowrap">
+                          <ImagePlus className="w-3.5 h-3.5" />
+                          <span>{posterUploading ? `Subiendo ${posterUploadPct}%` : 'Subir Portada'}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/gif"
+                            disabled={posterUploading}
+                            onChange={handleMoviePosterUpload}
+                            className="sr-only"
+                          />
+                        </label>
+                        {movPosterUrl && !posterUploading && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMovPosterUrl('');
+                              setPosterError(null);
+                            }}
+                            className="tv-focus h-8 px-2.5 rounded-lg bg-white/8 hover:bg-white/14 text-slate-300 text-xs cursor-pointer whitespace-nowrap"
+                          >
+                            Auto
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={isUploadedMediaUri(movPosterUrl) ? '' : movPosterUrl}
+                      onChange={(e) => {
+                        setPosterError(null);
+                        setMovPosterUrl(e.target.value);
+                      }}
+                      placeholder={
+                        isUploadedMediaUri(movPosterUrl)
+                          ? 'Portada subida desde tu equipo (lista para publicar)'
+                          : 'https://.../caratula.jpg (o déjalo vacío para portada automática)'
+                      }
+                      disabled={posterUploading}
+                      className="tv-focus w-full h-9 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-xs font-mono text-white placeholder:text-slate-500"
+                    />
+
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      Sube una foto de la carátula desde tu equipo, pega un enlace directo de imagen o déjalo vacío para usar automáticamente la miniatura de YouTube o una portada de cine por género.
+                    </p>
+
+                    {isUploadedMediaUri(movPosterUrl) && !posterUploading && (
+                      <p className="text-xs text-emerald-300 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Portada personalizada cargada en el servidor.</span>
+                      </p>
+                    )}
+
+                    {posterError && (
+                      <p className="text-xs text-red-300 flex items-center gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{posterError}</span>
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
 

@@ -59,6 +59,7 @@ import { VideoPlayer } from './VideoPlayer';
 import { VodPlayer } from './VodPlayer';
 import { ChannelCard } from './ChannelCard';
 import { ChannelCoverArtwork } from './ChannelCoverArtwork';
+import { MoviePosterArtwork } from './MoviePosterArtwork';
 import { AdminPanel, type AdminTab } from './AdminPanel';
 import { RadioSection } from './RadioSection';
 import { CommunityEventsSection } from './CommunityEventsSection';
@@ -213,6 +214,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const [epgCategory, setEpgCategory] = useState<'Todos' | ChannelCategory>('Todos');
   const [epgSearch, setEpgSearch] = useState('');
   const [selectedGenre, setSelectedGenre] = useState<'Todas' | MovieGenre>('Todas');
+  const [movieSearch, setMovieSearch] = useState('');
   const [activeMovieId, setActiveMovieId] = useState<string | null>(null);
   const [selectedCompanyVideoId, setSelectedCompanyVideoId] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
@@ -278,13 +280,19 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     [playableMovies, activeMovieId]
   );
 
-  const filteredMovies = useMemo(
-    () =>
-      playableMovies.filter(
-        (m) => selectedGenre === 'Todas' || m.genre === selectedGenre
-      ),
-    [playableMovies, selectedGenre]
-  );
+  const filteredMovies = useMemo(() => {
+    const q = movieSearch.trim().toLowerCase();
+    return playableMovies.filter((m) => {
+      const matchesGenre = selectedGenre === 'Todas' || m.genre === selectedGenre;
+      if (!matchesGenre) return false;
+      if (!q) return true;
+      return (
+        m.title.toLowerCase().includes(q) ||
+        m.genre.toLowerCase().includes(q) ||
+        String(m.year).includes(q)
+      );
+    });
+  }, [playableMovies, selectedGenre, movieSearch]);
 
   // Keep selected channel valid when channel list changes
   useEffect(() => {
@@ -1337,19 +1345,42 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
 
           {/* VIEW 1B: VOD MOVIES CATALOG & PLAYER */}
           {section === 'movies' && (
-            <div className="space-y-8">
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="space-y-7 pb-6">
+              {/* Cinema Header + Search */}
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                 <div>
                   <p className="text-xs font-semibold text-amber-300">Cine a la carta · Streaming VOD</p>
-                  <h1 className="font-display text-2xl md:text-3xl font-bold text-white mt-1">
+                  <h1 className="font-display text-2xl md:text-3xl font-bold text-white mt-1 text-balance">
                     Películas en Streaming
                   </h1>
+                  <p className="text-xs text-slate-300/80 mt-1 font-mono tabular-nums">
+                    {filteredMovies.length} de {playableMovies.length} títulos disponibles · Plan {session.plan}
+                  </p>
                 </div>
-                <p className="text-xs text-slate-300/85">
-                  {playableMovies.length} títulos disponibles · Plan {session.plan}
-                </p>
+
+                <div className="relative w-full lg:w-80 shrink-0">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={movieSearch}
+                    onChange={(e) => setMovieSearch(e.target.value)}
+                    placeholder="Buscar película por título o género..."
+                    className="tv-focus w-full h-10 pl-10 pr-9 rounded-xl bg-[#0D1B16]/90 border border-amber-200/18 text-sm text-white placeholder:text-slate-400"
+                  />
+                  {movieSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setMovieSearch('')}
+                      aria-label="Limpiar búsqueda de películas"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
 
+              {/* Active Movie Player */}
               {activeMovie && (
                 <section className="space-y-4">
                   <VodPlayer
@@ -1357,8 +1388,8 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                     viewerPlan={session.plan}
                     onClose={() => setActiveMovieId(null)}
                   />
-                  <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div className="space-y-1 max-w-3xl">
+                  <div className="rounded-xl bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="space-y-1.5 max-w-3xl">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-300">
                         <span className="text-amber-300 font-medium">{activeMovie.genre}</span>
                         <span aria-hidden="true">·</span>
@@ -1383,11 +1414,96 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                       <h2 className="font-display text-xl font-semibold text-white">
                         {activeMovie.title}
                       </h2>
-                      <p className="text-sm text-slate-200/90 leading-relaxed">{activeMovie.synopsis}</p>
+                      {activeMovie.synopsis &&
+                        activeMovie.synopsis.trim().toLowerCase() !== activeMovie.title.trim().toLowerCase() && (
+                          <p className="text-sm text-slate-200/90 leading-relaxed">
+                            {activeMovie.synopsis}
+                          </p>
+                        )}
                     </div>
                   </div>
                 </section>
               )}
+
+              {/* Featured Cinema Spotlight (when browsing catalog without active player) */}
+              {!activeMovie && !movieSearch.trim() && filteredMovies.length > 0 && (() => {
+                const featured = filteredMovies[0];
+                const featuredLocked = PLAN_RANK[session.plan] < PLAN_RANK[featured.minPlan];
+                const hasUniqueSynopsis =
+                  Boolean(featured.synopsis?.trim()) &&
+                  featured.synopsis.trim().toLowerCase() !== featured.title.trim().toLowerCase();
+
+                return (
+                  <section className="relative rounded-2xl overflow-hidden border border-white/10 bg-[#08120E] shadow-[0_20px_50px_rgba(0,0,0,0.55)]">
+                    <div className="grid grid-cols-1 md:grid-cols-[1fr_240px] lg:grid-cols-[1fr_280px] items-stretch">
+                      <div className="relative p-6 sm:p-8 flex flex-col justify-center space-y-4 z-10">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-300">
+                          <span className="text-[#85E62E] font-semibold">Destacada en cartelera</span>
+                          <span aria-hidden="true" className="text-slate-500">·</span>
+                          <span className="text-amber-300 font-medium">{featured.genre}</span>
+                          <span aria-hidden="true" className="text-slate-500">·</span>
+                          <span className="font-mono tabular-nums">{featured.year}</span>
+                          <span aria-hidden="true" className="text-slate-500">·</span>
+                          <span className="font-mono tabular-nums">{featured.durationMin} min</span>
+                          <span aria-hidden="true" className="text-slate-500">·</span>
+                          <span className="font-mono">{featured.quality}</span>
+                        </div>
+
+                        <h2 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight text-balance max-w-2xl">
+                          {featured.title}
+                        </h2>
+
+                        <p className="text-sm text-slate-300/90 leading-relaxed max-w-xl line-clamp-2">
+                          {hasUniqueSynopsis
+                            ? featured.synopsis
+                            : `Disponible en streaming ${featured.quality} para clientes de Majaguas.net16 TV.`}
+                        </p>
+
+                        <div className="pt-1 flex flex-wrap items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveMovieId(featured.id);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="tv-focus inline-flex items-center gap-2 h-11 px-6 rounded-xl bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:brightness-110 text-[#051004] text-sm font-bold shadow-[0_10px_28px_rgba(107,191,26,0.28)] transition-all cursor-pointer whitespace-nowrap"
+                          >
+                            {featuredLocked ? (
+                              <>
+                                <Lock className="w-4 h-4 shrink-0" />
+                                <span>Requiere Plan {featured.minPlan}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play className="w-4 h-4 fill-current shrink-0" />
+                                <span>Reproducir ahora</span>
+                              </>
+                            )}
+                          </button>
+                          <span className="text-xs text-slate-400">
+                            {featured.language || 'Español'}
+                            {featured.subtitleUrl ? ' · Subtítulos ES' : ''}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Theatrical Poster Showcase Frame */}
+                      <div className="hidden md:flex items-center justify-center p-5 bg-gradient-to-l from-white/[0.03] to-transparent">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveMovieId(featured.id);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="tv-focus group relative w-40 lg:w-44 aspect-[2/3] rounded-xl overflow-hidden border border-white/15 shadow-[0_18px_40px_rgba(0,0,0,0.65)] cursor-pointer"
+                        >
+                          <MoviePosterArtwork movie={featured} variant="poster" />
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                );
+              })()}
 
               {/* Genre Filter Bar */}
               <div className="flex items-center gap-1.5 overflow-x-auto tv-scroll pb-1">
@@ -1416,19 +1532,21 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                 })}
               </div>
 
-              {/* Movies Grid */}
+              {/* Pro Theatrical 2:3 Cinema Poster Grid */}
               {filteredMovies.length === 0 ? (
                 <div className="rounded-xl bg-[#0D1B16]/82 backdrop-blur-md border border-amber-200/15 p-10 text-center space-y-2">
                   <Film className="w-8 h-8 text-amber-300/70 mx-auto" />
                   <p className="font-display text-base font-semibold text-white">
-                    No hay películas en este género todavía
+                    {movieSearch.trim()
+                      ? 'No encontramos películas con esa búsqueda'
+                      : 'No hay películas en este género todavía'}
                   </p>
                   <p className="text-sm text-slate-300">
-                    Prueba otro género o enlaza nuevas películas desde el Panel ISP.
+                    Prueba otro filtro o agrega nuevas películas desde el Panel ISP.
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-5">
                   {filteredMovies.map((mov) => {
                     const locked = PLAN_RANK[session.plan] < PLAN_RANK[mov.minPlan];
                     const isCurrent = mov.id === activeMovie?.id;
@@ -1440,60 +1558,49 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                           setActiveMovieId(mov.id);
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className={`tv-focus group rounded-xl overflow-hidden bg-[#0E1C17]/88 backdrop-blur-sm border text-left transition-all duration-150 cursor-pointer flex flex-col ${
+                        className={`tv-focus group rounded-xl overflow-hidden bg-[#0A1511]/92 border text-left transition-all duration-200 cursor-pointer flex flex-col ${
                           isCurrent
                             ? 'border-[#85E62E] ring-1 ring-[#85E62E]/50'
-                            : 'border-amber-200/12 hover:border-amber-300/40 hover:-translate-y-0.5'
+                            : 'border-white/10 hover:border-[#85E62E]/55 hover:-translate-y-1'
                         }`}
                       >
-                        <div className="relative aspect-video w-full bg-[#091410] overflow-hidden">
-                          {mov.posterUrl ? (
-                            <img
-                              src={mov.posterUrl}
-                              alt={mov.title}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center p-4 bg-gradient-to-br from-[#13261F] to-[#08120E]">
-                              <Film className="w-7 h-7 text-amber-300/80 mb-2" />
-                              <span className="font-display text-sm font-semibold text-white text-center">
-                                {mov.title}
-                              </span>
-                            </div>
-                          )}
-                          <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/92 via-black/30 to-transparent" />
-                          <div className="absolute bottom-3 inset-x-3 flex items-end justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="font-display text-base font-semibold text-white truncate">
-                                {mov.title}
-                              </p>
-                              <p className="text-xs text-slate-200/85 mt-0.5">
-                                {mov.genre} · <span className="font-mono tabular-nums">{mov.year}</span> ·{' '}
-                                <span className="font-mono tabular-nums">{mov.durationMin} min</span>
-                              </p>
-                            </div>
+                        {/* 2:3 Vertical Cinema Poster */}
+                        <div className="relative aspect-[2/3] w-full bg-[#070E0B] overflow-hidden">
+                          <MoviePosterArtwork movie={mov} variant="poster" />
+
+                          {/* Subtle hover/focus scrim + centered theatrical play trigger */}
+                          <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 group-focus-visible:bg-black/40 transition-colors duration-200 flex items-center justify-center">
                             {locked ? (
-                              <Lock className="w-4 h-4 text-amber-400 shrink-0 mb-0.5" />
+                              <span className="w-11 h-11 rounded-full bg-[#08120E]/85 border border-amber-300/40 text-amber-300 flex items-center justify-center opacity-90 group-hover:scale-105 transition-transform">
+                                <Lock className="w-4 h-4" />
+                              </span>
                             ) : (
-                              <span className="w-8 h-8 rounded-lg bg-[#6BBF1A] text-[#061104] flex items-center justify-center shrink-0">
-                                <Play className="w-4 h-4 fill-current" />
+                              <span
+                                className={`w-12 h-12 rounded-full bg-[#7EE32A] text-[#051004] flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.65)] transition-all duration-200 ${
+                                  isCurrent
+                                    ? 'opacity-100 scale-100'
+                                    : 'opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 group-focus-visible:opacity-100 group-focus-visible:scale-100'
+                                }`}
+                              >
+                                <Play className="w-5 h-5 fill-current ml-0.5" />
                               </span>
                             )}
                           </div>
                         </div>
-                        <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
-                          <p className="text-xs text-slate-300/85 line-clamp-2 leading-relaxed">
-                            {mov.synopsis}
+
+                        {/* Clean Uncluttered Caption Block (Zero Duplicate Titles) */}
+                        <div className="p-3.5 space-y-1 flex-1 flex flex-col justify-between bg-[#0A1511]">
+                          <p className="font-display text-sm sm:text-[15px] font-semibold text-white line-clamp-1 leading-snug group-hover:text-[#9AF048] transition-colors">
+                            {mov.title}
                           </p>
-                          <div className="flex items-center justify-between text-xs text-slate-300/75 pt-1 gap-2">
-                            <span className="font-mono truncate">
-                              {mov.quality} · Plan {mov.minPlan}
-                              {mov.subtitleUrl ? ' · Sub ES' : mov.language && mov.language !== 'Español' ? ` · ${mov.language}` : ''}
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                            <span className="truncate">
+                              {mov.genre} · <span className="font-mono tabular-nums">{mov.year}</span> ·{' '}
+                              <span className="font-mono">{mov.quality}</span>
                             </span>
-                            {isCurrent && <span className="text-[#85E62E] font-medium shrink-0">Reproduciendo</span>}
+                            {isCurrent && (
+                              <span className="text-[#85E62E] font-semibold shrink-0">Al aire</span>
+                            )}
                           </div>
                         </div>
                       </button>

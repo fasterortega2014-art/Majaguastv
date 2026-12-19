@@ -38,7 +38,8 @@ import {
   useQualityMode,
 } from '../lib/bandwidthManager';
 import { resolveVodEmbedUrl } from '../lib/liveEmbeds';
-import { resolveBundledAssetUrl } from '../lib/defaultChannels';
+import { useResolvedMediaUrl } from '../lib/mediaStorage';
+import { resolveAutoMoviePoster } from './MoviePosterArtwork';
 
 interface VodPlayerProps {
   movie: Movie;
@@ -102,7 +103,11 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
   const isLocked = PLAN_RANK[viewerPlan] < PLAN_RANK[movie.minPlan];
   const vodEmbed = useMemo(() => resolveVodEmbedUrl(movie.streamUrl), [movie.streamUrl]);
   const isEmbedPlayer = Boolean(vodEmbed);
-  const resolvedPosterUrl = movie.posterUrl ? resolveBundledAssetUrl(movie.posterUrl) : '';
+  const autoPoster = useMemo(
+    () => resolveAutoMoviePoster({ posterUrl: movie.posterUrl, streamUrl: movie.streamUrl }),
+    [movie.posterUrl, movie.streamUrl]
+  );
+  const { resolvedUrl: resolvedPosterUrl } = useResolvedMediaUrl(autoPoster.primaryUrl);
   const hasExternalUrl = Boolean(movie.subtitleUrl && movie.subtitleUrl.trim());
   const hasAnySubtitles = externalCues.length > 0 || embeddedTracks.length > 0;
 
