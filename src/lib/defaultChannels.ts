@@ -866,7 +866,287 @@ export const CHRISTMAS_PUBLIC_DOMAIN_MOVIES: Movie[] = [
   },
 ];
 
-export const DEFAULT_MOVIES: Movie[] = [...CHRISTMAS_PUBLIC_DOMAIN_MOVIES];
+/**
+ * Verified modern Creative Commons (CC-BY Blender Studio HD/FHD) movies and
+ * confirmed public-domain classics across Kids/Animation, Action, Sci-Fi, Comedy,
+ * Thriller, and Horror (including Spanish-dubbed and dialogue-free family titles).
+ */
+export const FEATURED_OPEN_MOVIES: Movie[] = [
+  {
+    id: 'mov_wing_it_2023',
+    title: 'Wing It! — ¡A Volar! (Animación 3D)',
+    genre: 'Animacion',
+    year: 2023,
+    durationMin: 4,
+    synopsis:
+      'Comedia animada moderna en 3D sin diálogos, ideal para niños. Un perro inventor construye un cohete casero con la ayuda de un travieso gato para cumplir su sueño de volar.',
+    streamUrl: 'https://archive.org/download/wing_it/wing_it.ia.mp4',
+    posterUrl: 'https://archive.org/services/img/wing_it',
+    language: 'Español',
+    subtitleUrl: '',
+    quality: 'FHD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_charge_2022',
+    title: 'Charge — Acción Futurista 3D',
+    genre: 'Accion',
+    year: 2022,
+    durationMin: 5,
+    synopsis:
+      'Cortometraje de acción y ciencia ficción hiperrealista en alta definición sin diálogos. En una ciudad sin energía, un intruso se infiltra en una fábrica custodiada por un letal robot para conseguir una batería.',
+    streamUrl:
+      'https://archive.org/download/charge-blender-open-movie-1608p/Charge%20-%20Blender%20Open%20Movie%201608p.mp4',
+    posterUrl: 'https://archive.org/services/img/charge-blender-open-movie-1608p',
+    language: 'Español',
+    subtitleUrl: '',
+    quality: 'FHD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_sprite_fright_2021',
+    title: 'Sprite Fright — Duendes del Bosque',
+    genre: 'Comedia',
+    year: 2021,
+    durationMin: 11,
+    synopsis:
+      'Comedia animada moderna estilo cine 3D inspirada en los años 80. Un grupo de jóvenes campistas irrumpe en un bosque tranquilo y descubre que los pequeños hongos del lugar guardan una sorpresa.',
+    streamUrl:
+      'https://archive.org/download/sprite-fright-2021/Sprite%20Fright%20(2021).mp4',
+    posterUrl: 'https://archive.org/services/img/sprite-fright-2021',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'FHD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_spring_2019',
+    title: 'Spring — La Guardiana de la Primavera',
+    genre: 'Animacion',
+    year: 2019,
+    durationMin: 8,
+    synopsis:
+      'Hermosa aventura fantástica en animación 3D sin diálogos para toda la familia. Una joven pastora y su fiel perro enfrentan espíritus ancestrales entre las nubes para que regrese la primavera.',
+    streamUrl:
+      'https://archive.org/download/spring_blenderopenmovie/Spring%20-%20Blender%20Open%20Movie%20-%20YouTube.mp4',
+    posterUrl: 'https://archive.org/services/img/spring_blenderopenmovie',
+    language: 'Español',
+    subtitleUrl: '',
+    quality: 'FHD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_agent_327_2017',
+    title: 'Agente 327: Operación Barbería',
+    genre: 'Accion',
+    year: 2017,
+    durationMin: 4,
+    synopsis:
+      'Trepidante aventura animada de acción y espionaje en Full HD. El agente secreto Hendrik IJzerbroot entra en una misteriosa barbería de Ámsterdam donde lo espera una trampa llena de adrenalina.',
+    streamUrl:
+      'https://archive.org/download/agent327operationbarbershop/agent327-1080.ia.mp4',
+    posterUrl: 'https://archive.org/services/img/agent327operationbarbershop',
+    language: 'Español',
+    subtitleUrl: '',
+    quality: 'FHD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_caminandes_3_2016',
+    title: 'Caminandes 3: Llamigos (Infantil)',
+    genre: 'Animacion',
+    year: 2016,
+    durationMin: 3,
+    synopsis:
+      'Divertidísima comiquita 3D en Full HD sin diálogos para los más pequeños. Koro la llama compite contra un pingüino hambriento por unas deliciosas bayas en la fría Patagonia.',
+    streamUrl:
+      'https://archive.org/download/CaminandesLlamigos/Caminandes_%20Llamigos-1080p.mp4',
+    posterUrl: 'https://archive.org/services/img/CaminandesLlamigos',
+    language: 'Español',
+    subtitleUrl: '',
+    quality: 'FHD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_tears_of_steel_2012',
+    title: 'Lágrimas de Acero (Tears of Steel)',
+    genre: 'Ciencia Ficcion',
+    year: 2012,
+    durationMin: 12,
+    synopsis:
+      'Película de ciencia ficción y acción con actores reales y efectos visuales cinematográficos. Un grupo de guerreros y científicos intenta revertir un error del pasado para salvar el mundo de robots gigantes.',
+    streamUrl:
+      'https://archive.org/download/tearsofsteelblendervfxopenmovie800p/Tears%20of%20Steel%20-%20Blender%20VFX%20Open%20Movie%20800p.mp4',
+    posterUrl: 'https://archive.org/services/img/tearsofsteelblendervfxopenmovie800p',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'HD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_sintel_2010',
+    title: 'Sintel — La Búsqueda del Dragón',
+    genre: 'Accion',
+    year: 2010,
+    durationMin: 15,
+    synopsis:
+      'Épica película animada 3D de fantasía y acción. Una joven guerrera recorre tierras lejanas y peligrosas buscando al pequeño dragón herido que rescató y crió como su mejor amigo.',
+    streamUrl: 'https://archive.org/download/Sintel/sintel-2048-stereo.mp4',
+    posterUrl: 'https://archive.org/services/img/Sintel',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'FHD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_big_buck_bunny_2008',
+    title: 'Big Buck Bunny — El Conejo Gigante',
+    genre: 'Animacion',
+    year: 2008,
+    durationMin: 10,
+    synopsis:
+      'Famoso éxito de comedia animada 3D sin diálogos para niños y familias. Un conejo gigante y bonachón decide darle una inolvidable lección a tres traviesos roedores del bosque.',
+    streamUrl:
+      'https://archive.org/download/BigBuckBunny1280x720Stereo/big_buck_bunny_720_stereo.mp4',
+    posterUrl: 'https://archive.org/services/img/BigBuckBunny1280x720Stereo',
+    language: 'Español',
+    subtitleUrl: '',
+    quality: 'HD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_noche_muertos_vivientes_1968_es',
+    title: 'La Noche de los Muertos Vivientes (Español)',
+    genre: 'Terror',
+    year: 1968,
+    durationMin: 96,
+    synopsis:
+      'Legendario éxito del cine de terror doblado al español. Un grupo de sobrevivientes se refugia en una granja aislada durante una larga noche llena de tensión y suspenso.',
+    streamUrl:
+      'https://archive.org/download/1aLaNocheDeLosMuertosVivientes1968/1a%20la%20noche%20de%20los%20muertos%20vivientes%20%5B1968%5D.mp4',
+    posterUrl: 'https://archive.org/services/img/1aLaNocheDeLosMuertosVivientes1968',
+    language: 'Español',
+    subtitleUrl: '',
+    quality: 'HD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_charade_1963',
+    title: 'Charada (Cary Grant y Audrey Hepburn)',
+    genre: 'Suspenso',
+    year: 1963,
+    durationMin: 113,
+    synopsis:
+      'Gran éxito clásico de suspenso, intriga y romance en París. Tras la misteriosa muerte de su esposo, Regina es perseguida por tres hombres que buscan una fortuna desaparecida.',
+    streamUrl:
+      'https://archive.org/download/charade-1963-cary-grant-audrey-hepburn-comedy-mystery-romance-thriller-full-movie/Charade_READY.mp4',
+    posterUrl:
+      'https://archive.org/services/img/charade-1963-cary-grant-audrey-hepburn-comedy-mystery-romance-thriller-full-movie',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'HD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_mclintock_1963',
+    title: 'McLintock! — Acción en el Oeste (John Wayne)',
+    genre: 'Accion',
+    year: 1963,
+    durationMin: 127,
+    synopsis:
+      'Éxito del cine western lleno de acción y humor con John Wayne. Un adinerado ganadero debe lidiar con disputas de tierras, políticos corruptos y el regreso de su indomable esposa.',
+    streamUrl: 'https://archive.org/download/mclintok_widescreen/McLintock.mp4',
+    posterUrl: 'https://archive.org/services/img/mclintok_widescreen',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'HD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_house_haunted_hill_1959',
+    title: 'La Casa de la Colina Embrujada',
+    genre: 'Terror',
+    year: 1959,
+    durationMin: 75,
+    synopsis:
+      'Clásico inolvidable de terror y suspenso protagonizado por Vincent Price. Un excéntrico millonario ofrece diez mil dólares a cinco desconocidos si logran sobrevivir una noche encerrados en su mansión.',
+    streamUrl:
+      'https://archive.org/download/house_on_haunted_hill_ipod/house_on_haunted_hill.mp4',
+    posterUrl: 'https://archive.org/services/img/house_on_haunted_hill_ipod',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'SD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_his_girl_friday_1940',
+    title: 'Ayuno de Amor (His Girl Friday)',
+    genre: 'Comedia',
+    year: 1940,
+    durationMin: 92,
+    synopsis:
+      'Aclamada comedia dramática de ritmo frenético protagonizada por Cary Grant y Rosalind Russell sobre un astuto editor de periódico que hace todo lo posible por recuperar a su exesposa y mejor reportera.',
+    streamUrl: 'https://archive.org/download/his_girl_friday/his_girl_friday.mp4',
+    posterUrl: 'https://archive.org/services/img/his_girl_friday',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'HD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_superman_1941',
+    title: 'Superman: El Científico Loco (Comiquita)',
+    genre: 'Animacion',
+    year: 1941,
+    durationMin: 10,
+    synopsis:
+      'Episodio clásico animado de Fleischer Studios a todo color. Superman debe detener el rayo destructor de un científico malvado antes de que derrumbe el edificio del Daily Planet.',
+    streamUrl:
+      'https://archive.org/download/superman_1941/superman_1941_512kb.mp4',
+    posterUrl: 'https://archive.org/services/img/superman_1941',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'SD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+  {
+    id: 'mov_popeye_1954',
+    title: 'Popeye el Marino: En la Cocina (Comiquita)',
+    genre: 'Animacion',
+    year: 1954,
+    durationMin: 7,
+    synopsis:
+      'Clásica comiquita a todo color de Popeye el Marino preparando bromas y recetas disparatadas con sus inseparables espinacas para entretener a los más pequeños.',
+    streamUrl:
+      'https://archive.org/download/Popeye_Cooking_With_Gags_1954/Popeye_Cookin_with_Gags_512kb.mp4',
+    posterUrl: 'https://archive.org/services/img/Popeye_Cooking_With_Gags_1954',
+    language: 'Inglés',
+    subtitleUrl: '',
+    quality: 'SD',
+    minPlan: 'Basico',
+    isActive: true,
+  },
+];
+
+export const DEFAULT_MOVIES: Movie[] = [
+  ...CHRISTMAS_PUBLIC_DOMAIN_MOVIES,
+  ...FEATURED_OPEN_MOVIES,
+];
 
 export const SAMPLE_FREE_M3U_PLAYLIST = `#EXTM3U
 #EXTINF:-1 group-title="Noticias",DW Español FHD

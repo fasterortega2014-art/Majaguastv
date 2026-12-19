@@ -66,7 +66,7 @@ import {
 } from '../lib/firebase';
 import {
   DEFAULT_CHANNELS,
-  CHRISTMAS_PUBLIC_DOMAIN_MOVIES,
+  DEFAULT_MOVIES,
   SAMPLE_FREE_M3U_PLAYLIST,
   ARTWORK_ASSETS,
   parseM3UPlaylistDetailed,
@@ -1040,13 +1040,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     const existingUrls = new Set(
                       (usingFirestoreMovies ? movies : []).map((m) => m.streamUrl.trim())
                     );
-                    const toAdd = CHRISTMAS_PUBLIC_DOMAIN_MOVIES.filter(
+                    const toAdd = DEFAULT_MOVIES.filter(
                       (m) => !existingUrls.has(m.streamUrl.trim())
                     );
                     if (toAdd.length === 0) {
                       setBanner({
                         type: 'warning',
-                        text: 'Las 7 películas navideñas ya están cargadas en tu catálogo VOD.',
+                        text: `Las ${DEFAULT_MOVIES.length} películas del catálogo gratuito (Navidad, Infantil 3D, Acción, Comedia, Suspenso y Terror) ya están cargadas.`,
                       });
                     } else {
                       let added = 0;
@@ -1072,13 +1072,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       }
                       setBanner({
                         type: 'success',
-                        text: `Se publicaron ${added} películas navideñas de dominio público en tu catálogo VOD.`,
+                        text: `Se publicaron ${added} películas verificadas (Navidad, Infantil 3D, Acción, Comedia, Suspenso y Terror) en tu catálogo VOD.`,
                       });
                     }
                   } catch {
                     setBanner({
                       type: 'error',
-                      text: 'No se pudieron publicar las películas navideñas en Firestore. Inténtalo nuevamente.',
+                      text: 'No se pudo publicar el catálogo de películas en Firestore. Inténtalo nuevamente.',
                     });
                   } finally {
                     setSeedingChristmasMovies(false);
@@ -1086,8 +1086,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 }}
                 className="tv-focus h-10 px-4 rounded-lg bg-amber-400/18 hover:bg-amber-400/28 border border-amber-300/40 text-amber-200 text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
-                <Snowflake className="w-4 h-4 text-amber-300" />
-                {seedingChristmasMovies ? 'Cargando...' : 'Cargar Películas de Navidad'}
+                <Database className="w-4 h-4 text-amber-300" />
+                {seedingChristmasMovies
+                  ? 'Cargando...'
+                  : `Cargar Catálogo Gratis (${DEFAULT_MOVIES.length})`}
               </button>
               <button
                 type="button"
