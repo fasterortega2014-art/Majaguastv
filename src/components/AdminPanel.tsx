@@ -2216,7 +2216,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-300">
-                  URL del Video (.m3u8, .mp4 o enlace de YouTube HTTPS)
+                  URL del Video (.m3u8, .mp4, YouTube, Google Drive o Archive.org)
                 </label>
                 <input
                   required
@@ -2234,7 +2234,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
                 />
                 <p className="text-[11px] text-slate-400">
-                  Si pegas un enlace de YouTube público con inserción permitida, la portada se llena automáticamente.
+                  Acepta enlaces directos (.mp4 / .m3u8) y enlaces públicos de YouTube, Google Drive, Vimeo, Dailymotion o Archive.org.
                 </p>
               </div>
 

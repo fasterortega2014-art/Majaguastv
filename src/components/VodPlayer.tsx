@@ -37,7 +37,8 @@ import {
   cycleQualityMode,
   useQualityMode,
 } from '../lib/bandwidthManager';
-import { detectEventPlatform, resolveLiveStream } from '../lib/liveEmbeds';
+import { resolveVodEmbedUrl } from '../lib/liveEmbeds';
+import { resolveBundledAssetUrl } from '../lib/defaultChannels';
 
 interface VodPlayerProps {
   movie: Movie;
@@ -99,12 +100,9 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
   const [translatingLiveCue, setTranslatingLiveCue] = useState(false);
 
   const isLocked = PLAN_RANK[viewerPlan] < PLAN_RANK[movie.minPlan];
-  const youtubeEmbedUrl = useMemo(() => {
-    if (detectEventPlatform(movie.streamUrl) !== 'youtube') return null;
-    const resolved = resolveLiveStream(movie.streamUrl);
-    return resolved.mode === 'iframe' ? resolved.embedUrl : null;
-  }, [movie.streamUrl]);
-  const isYouTubeEmbed = Boolean(youtubeEmbedUrl);
+  const vodEmbed = useMemo(() => resolveVodEmbedUrl(movie.streamUrl), [movie.streamUrl]);
+  const isEmbedPlayer = Boolean(vodEmbed);
+  const resolvedPosterUrl = movie.posterUrl ? resolveBundledAssetUrl(movie.posterUrl) : '';
   const hasExternalUrl = Boolean(movie.subtitleUrl && movie.subtitleUrl.trim());
   const hasAnySubtitles = externalCues.length > 0 || embeddedTracks.length > 0;
 
@@ -218,7 +216,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
 
   // 3. Video + HLS initialization & embedded subtitle track auto-detection
   useEffect(() => {
-    if (isYouTubeEmbed) {
+    if (isEmbedPlayer) {
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -237,6 +235,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
       return;
     }
 
+    let cancelled = false;
     setStreamState('loading');
     setCurrentTime(0);
     setDuration(0);
@@ -245,16 +244,16 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
     setLiveEmbeddedLines([]);
 
     const cleanup = () => {
+      cancelled = true;
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
       video.pause();
       video.removeAttribute('src');
-      video.load();
     };
 
-    const url = movie.streamUrl;
+    const url = movie.streamUrl.trim();
     const isHlsUrl = url.toLowerCase().includes('.m3u8');
 
     const tryAutoplay = () => {
@@ -358,13 +357,24 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
         }
       });
     } else {
+      let started = false;
+      const onReady = () => {
+        if (cancelled || started) return;
+        started = true;
+        tryAutoplay();
+      };
+      const onError = () => {
+        if (cancelled || !video.getAttribute('src')) return;
+        setStreamState('error');
+      };
+      video.addEventListener('loadeddata', onReady);
+      video.addEventListener('canplay', onReady);
+      video.addEventListener('error', onError);
       video.src = url;
-      const onCanPlay = () => tryAutoplay();
-      const onError = () => setStreamState('error');
-      video.addEventListener('canplay', onCanPlay, { once: true });
-      video.addEventListener('error', onError, { once: true });
+      video.load();
       return () => {
-        video.removeEventListener('canplay', onCanPlay);
+        video.removeEventListener('loadeddata', onReady);
+        video.removeEventListener('canplay', onReady);
         video.removeEventListener('error', onError);
         video.removeEventListener('timeupdate', onTimeUpdate);
         video.removeEventListener('loadedmetadata', onLoadedMeta);
@@ -584,10 +594,10 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
       className="relative aspect-video w-full rounded-2xl overflow-hidden bg-[#050C09] border border-amber-200/20 shadow-[0_20px_60px_rgba(0,0,0,0.6)] group select-none"
     >
       {!isLocked && (
-        isYouTubeEmbed && youtubeEmbedUrl ? (
+        isEmbedPlayer && vodEmbed ? (
           <iframe
             key={`${movie.id}_${reloadNonce}`}
-            src={youtubeEmbedUrl}
+            src={vodEmbed.embedUrl}
             title={movie.title}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
@@ -598,7 +608,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
           <video
             ref={videoRef}
             playsInline
-            preload="metadata"
+            preload="auto"
             onPlaying={() => {
               setIsPlaying(true);
               setStreamState('playing');
@@ -614,7 +624,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
           onClick={onClose}
           aria-label="Cerrar reproductor de película"
           className={`tv-focus absolute top-4 right-4 z-30 w-10 h-10 rounded-lg bg-[#07110E]/85 hover:bg-[#07110E] border border-amber-200/25 text-white flex items-center justify-center transition-opacity cursor-pointer ${
-            isYouTubeEmbed || showOverlayBar ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            isEmbedPlayer || showOverlayBar ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
         >
           <X className="w-5 h-5" />
@@ -649,9 +659,9 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
 
       {(isLocked || streamState !== 'playing') && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#07110E]">
-          {movie.posterUrl && (
+          {resolvedPosterUrl && (
             <img
-              src={movie.posterUrl}
+              src={resolvedPosterUrl}
               alt={movie.title}
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover opacity-40"
@@ -691,9 +701,15 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
                 <div className="w-12 h-12 rounded-xl bg-white/10 border border-white/15 mx-auto flex items-center justify-center text-slate-300">
                   <Film className="w-6 h-6" />
                 </div>
-                <p className="font-display text-lg font-semibold text-white">
-                  No se pudo cargar el video
-                </p>
+                <div className="space-y-1.5">
+                  <p className="font-display text-lg font-semibold text-white">
+                    No se pudo cargar el video
+                  </p>
+                  <p className="text-xs text-slate-300/90 leading-relaxed">
+                    Verifica que el enlace sea un video directo (.mp4 o .m3u8) o un enlace público de YouTube,
+                    Google Drive, Vimeo o Archive.org sin bloqueo externo.
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => setReloadNonce((n) => n + 1)}
@@ -853,8 +869,8 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({ movie, viewerPlan, onClose
         </div>
       )}
 
-      {/* VOD Controls Overlay (native HTML5 / HLS only; YouTube uses its official embed controls) */}
-      {!isYouTubeEmbed && (
+      {/* VOD Controls Overlay (native HTML5 / HLS only; embedded players use their own controls) */}
+      {!isEmbedPlayer && (
       <div
         className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/72 to-transparent pt-14 pb-5 px-5 md:px-7 transition-opacity duration-300 ${
           showOverlayBar ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'

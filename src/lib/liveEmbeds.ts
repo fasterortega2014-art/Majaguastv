@@ -22,21 +22,22 @@ export interface ResolvedLiveStream {
  */
 export function extractYouTubeVideoId(rawUrl: string): string | null {
   try {
-    const parsed = new URL(rawUrl.trim());
-    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    const trimmed = rawUrl.trim();
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.replace(/^(www\.|m\.|music\.)/, '').toLowerCase();
 
     if (host === 'youtu.be') {
       const id = parsed.pathname.split('/').filter(Boolean)[0];
       return id && /^[a-zA-Z0-9_-]{6,20}$/.test(id) ? id : null;
     }
 
-    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
       const parts = parsed.pathname.split('/').filter(Boolean);
       const vParam = parsed.searchParams.get('v');
       if (vParam && /^[a-zA-Z0-9_-]{6,20}$/.test(vParam)) return vParam;
 
       if (
-        (parts[0] === 'live' || parts[0] === 'shorts' || parts[0] === 'embed') &&
+        (parts[0] === 'live' || parts[0] === 'shorts' || parts[0] === 'embed' || parts[0] === 'v') &&
         parts[1] &&
         /^[a-zA-Z0-9_-]{6,20}$/.test(parts[1])
       ) {
@@ -52,6 +53,94 @@ export function extractYouTubeVideoId(rawUrl: string): string | null {
 export function getYouTubePosterUrl(rawUrl: string): string | null {
   const id = extractYouTubeVideoId(rawUrl);
   return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
+}
+
+/**
+ * Resolves embeddable VOD URLs (YouTube, Google Drive, Internet Archive pages,
+ * Vimeo, Dailymotion, Facebook Videos) into official iframe player URLs.
+ * Returns null for direct .mp4 / .m3u8 streams so native HTML5 / HLS handles them.
+ */
+export function resolveVodEmbedUrl(
+  rawUrl: string
+): { embedUrl: string; providerLabel: string } | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  // 1. YouTube (watch, youtu.be, shorts, live, embed, mobile, music)
+  const ytId = extractYouTubeVideoId(trimmed);
+  if (ytId) {
+    return {
+      embedUrl: `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1&playsinline=1`,
+      providerLabel: 'YouTube',
+    };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    const parts = parsed.pathname.split('/').filter(Boolean);
+
+    // 2. Google Drive shared video links (/file/d/<ID>/view or ?id=<ID>)
+    if (host === 'drive.google.com') {
+      const dIndex = parts.indexOf('d');
+      const fileId =
+        (dIndex >= 0 && parts[dIndex + 1]) || parsed.searchParams.get('id') || '';
+      if (fileId && /^[a-zA-Z0-9_-]{10,80}$/.test(fileId)) {
+        return {
+          embedUrl: `https://drive.google.com/file/d/${fileId}/preview`,
+          providerLabel: 'Google Drive',
+        };
+      }
+    }
+
+    // 3. Internet Archive details page (/details/<ID> -> /embed/<ID>)
+    if (host === 'archive.org' && parts[0] === 'details' && parts[1]) {
+      return {
+        embedUrl: `https://archive.org/embed/${encodeURIComponent(parts[1])}?autoplay=1`,
+        providerLabel: 'Internet Archive',
+      };
+    }
+
+    // 4. Vimeo (vimeo.com/<ID>)
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const numericId = [...parts].reverse().find((seg) => /^\d{6,14}$/.test(seg));
+      if (numericId) {
+        return {
+          embedUrl: `https://player.vimeo.com/video/${numericId}?autoplay=1`,
+          providerLabel: 'Vimeo',
+        };
+      }
+    }
+
+    // 5. Dailymotion (dailymotion.com/video/<ID> or dai.ly/<ID>)
+    if (host === 'dai.ly' && parts[0] && /^[a-zA-Z0-9]+$/.test(parts[0])) {
+      return {
+        embedUrl: `https://www.dailymotion.com/embed/video/${parts[0]}?autoplay=1`,
+        providerLabel: 'Dailymotion',
+      };
+    }
+    if (host === 'dailymotion.com' && parts[0] === 'video' && parts[1]) {
+      const vidId = parts[1].split('_')[0];
+      if (vidId && /^[a-zA-Z0-9]+$/.test(vidId)) {
+        return {
+          embedUrl: `https://www.dailymotion.com/embed/video/${vidId}?autoplay=1`,
+          providerLabel: 'Dailymotion',
+        };
+      }
+    }
+
+    // 6. Facebook Videos (facebook.com / fb.watch)
+    if (host === 'facebook.com' || host === 'm.facebook.com' || host === 'fb.watch') {
+      return {
+        embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(trimmed)}&show_text=false&autoplay=true`,
+        providerLabel: 'Facebook Video',
+      };
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
 }
 
 function resolveYouTubeEmbed(rawUrl: string): string | null {
