@@ -10,6 +10,7 @@ import {
   handleSubtitleFetch,
   handleSubtitleTranslate,
 } from './server/subtitleService.ts';
+import { handleGoogleDriveStream } from './server/gdriveService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,6 +39,14 @@ async function startServer() {
 
   app.post('/api/translate-subtitles', async (req, res) => {
     await handleSubtitleTranslate(req, res);
+  });
+
+  // Direct ranged streaming relay for public Google Drive VOD movies (strict fileId allowlist)
+  app.get('/api/gdrive-stream', async (req, res) => {
+    await handleGoogleDriveStream(req, res);
+  });
+  app.head('/api/gdrive-stream', async (req, res) => {
+    await handleGoogleDriveStream(req, res);
   });
 
   if (!isProduction) {

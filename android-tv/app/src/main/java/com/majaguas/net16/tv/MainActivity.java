@@ -3,6 +3,7 @@ package com.majaguas.net16.tv;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.TypedValue;
@@ -41,6 +42,8 @@ public class MainActivity extends Activity {
             settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
             settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setSupportMultipleWindows(false);
+            settings.setJavaScriptCanOpenWindowsAutomatically(false);
             settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
@@ -50,7 +53,25 @@ public class MainActivity extends Activity {
                 @SuppressWarnings("deprecation")
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                    return false;
+                    if (url == null) return true;
+                    try {
+                        Uri uri = Uri.parse(url);
+                        String scheme = uri.getScheme();
+                        String host = uri.getHost();
+                        if (scheme == null || host == null || !"https".equalsIgnoreCase(scheme)) {
+                            return true;
+                        }
+                        String lowerHost = host.toLowerCase();
+                        // Keep TV inside MAJAGUAS.NET16 TV (and allow Firebase/Google auth during admin login)
+                        if (lowerHost.equals("majaguastv.vercel.app")
+                                || lowerHost.equals("accounts.google.com")
+                                || lowerHost.endsWith(".firebaseapp.com")) {
+                            return false;
+                        }
+                    } catch (Throwable ignored) {
+                        return true;
+                    }
+                    return true;
                 }
             });
 

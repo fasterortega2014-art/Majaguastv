@@ -55,10 +55,33 @@ export function getYouTubePosterUrl(rawUrl: string): string | null {
   return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
 }
 
+export function extractGoogleDriveFileId(rawUrl: string): string | null {
+  try {
+    const trimmed = rawUrl.trim();
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    if (host !== 'drive.google.com' && host !== 'drive.usercontent.google.com' && host !== 'docs.google.com') {
+      return null;
+    }
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    const dIndex = parts.indexOf('d');
+    const fileId =
+      (dIndex >= 0 && parts[dIndex + 1]) || parsed.searchParams.get('id') || '';
+    return fileId && /^[a-zA-Z0-9_-]{10,80}$/.test(fileId) ? fileId : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getGoogleDrivePreviewUrl(fileId: string): string {
+  return `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
+}
+
 /**
- * Resolves embeddable VOD URLs (YouTube, Google Drive, Internet Archive pages,
- * Vimeo, Dailymotion, Facebook Videos) into official iframe player URLs.
- * Returns null for direct .mp4 / .m3u8 streams so native HTML5 / HLS handles them.
+ * Resolves embeddable VOD URLs (YouTube, Internet Archive pages, Vimeo, Dailymotion,
+ * Facebook Videos) into official iframe player URLs.
+ * Returns null for direct .mp4 / .m3u8 AND Google Drive links so our native HTML5
+ * <video> player plays them directly in-app with instant TV remote Play/Pause and zero redirects.
  */
 export function resolveVodEmbedUrl(
   rawUrl: string
@@ -74,10 +97,15 @@ export function resolveVodEmbedUrl(
   const ytId = extractYouTubeVideoId(trimmed);
   if (ytId) {
     return {
-      embedUrl: `https://www.youtube.com/embed/${ytId}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1&playsinline=1`,
+      embedUrl: `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1&fs=1`,
       providerLabel: 'YouTube',
       providerId: 'youtube',
     };
+  }
+
+  // Google Drive files are handled natively via HTML5 <video> (/api/gdrive-stream + direct fallback)
+  if (extractGoogleDriveFileId(trimmed)) {
+    return null;
   }
 
   try {
@@ -85,21 +113,7 @@ export function resolveVodEmbedUrl(
     const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
     const parts = parsed.pathname.split('/').filter(Boolean);
 
-    // 2. Google Drive shared video links (/file/d/<ID>/view or ?id=<ID>)
-    if (host === 'drive.google.com') {
-      const dIndex = parts.indexOf('d');
-      const fileId =
-        (dIndex >= 0 && parts[dIndex + 1]) || parsed.searchParams.get('id') || '';
-      if (fileId && /^[a-zA-Z0-9_-]{10,80}$/.test(fileId)) {
-        return {
-          embedUrl: `https://drive.google.com/file/d/${fileId}/preview`,
-          providerLabel: 'Google Drive',
-          providerId: 'gdrive',
-        };
-      }
-    }
-
-    // 3. Internet Archive details page (/details/<ID> -> /embed/<ID>)
+    // 2. Internet Archive details page (/details/<ID> -> /embed/<ID>)
     if (host === 'archive.org' && parts[0] === 'details' && parts[1]) {
       return {
         embedUrl: `https://archive.org/embed/${encodeURIComponent(parts[1])}?autoplay=1`,

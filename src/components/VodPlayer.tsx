@@ -38,7 +38,11 @@ import {
   cycleQualityMode,
   useQualityMode,
 } from '../lib/bandwidthManager';
-import { resolveVodEmbedUrl } from '../lib/liveEmbeds';
+import {
+  extractGoogleDriveFileId,
+  getGoogleDrivePreviewUrl,
+  resolveVodEmbedUrl,
+} from '../lib/liveEmbeds';
 import { useResolvedMediaUrl } from '../lib/mediaStorage';
 import { resolveAutoMoviePoster } from './MoviePosterArtwork';
 
@@ -108,8 +112,32 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
   const [liveEmbeddedLines, setLiveEmbeddedLines] = useState<string[]>([]);
   const [translatingLiveCue, setTranslatingLiveCue] = useState(false);
 
+  const [gdriveStage, setGdriveStage] = useState<'proxy' | 'direct' | 'embed'>('proxy');
+
   const isLocked = PLAN_RANK[viewerPlan] < PLAN_RANK[movie.minPlan];
-  const vodEmbed = useMemo(() => resolveVodEmbedUrl(movie.streamUrl), [movie.streamUrl]);
+  const gdriveFileId = useMemo(
+    () => extractGoogleDriveFileId(movie.streamUrl),
+    [movie.streamUrl]
+  );
+
+  useEffect(() => {
+    setGdriveStage('proxy');
+  }, [movie.id, movie.streamUrl, reloadNonce]);
+
+  const vodEmbed = useMemo(() => {
+    if (gdriveFileId) {
+      if (gdriveStage === 'embed') {
+        return {
+          embedUrl: getGoogleDrivePreviewUrl(gdriveFileId),
+          providerLabel: 'Google Drive',
+          providerId: 'gdrive' as const,
+        };
+      }
+      return null;
+    }
+    return resolveVodEmbedUrl(movie.streamUrl);
+  }, [movie.streamUrl, gdriveFileId, gdriveStage]);
+
   const isEmbedPlayer = Boolean(vodEmbed);
   const autoPoster = useMemo(
     () => resolveAutoMoviePoster({ posterUrl: movie.posterUrl, streamUrl: movie.streamUrl }),
@@ -266,8 +294,13 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
       video.removeAttribute('src');
     };
 
-    const url = movie.streamUrl.trim();
-    const isHlsUrl = url.toLowerCase().includes('.m3u8');
+    const rawUrl = movie.streamUrl.trim();
+    const url = gdriveFileId
+      ? gdriveStage === 'proxy'
+        ? `/api/gdrive-stream?id=${encodeURIComponent(gdriveFileId)}`
+        : `https://drive.usercontent.google.com/download?id=${encodeURIComponent(gdriveFileId)}&export=download&confirm=t`
+      : rawUrl;
+    const isHlsUrl = !gdriveFileId && url.toLowerCase().includes('.m3u8');
 
     const tryAutoplay = () => {
       video.volume = volume;
@@ -378,6 +411,16 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
       };
       const onError = () => {
         if (cancelled || !video.getAttribute('src')) return;
+        if (gdriveFileId) {
+          if (gdriveStage === 'proxy') {
+            setGdriveStage('direct');
+            return;
+          }
+          if (gdriveStage === 'direct') {
+            setGdriveStage('embed');
+            return;
+          }
+        }
         setStreamState('error');
       };
       video.addEventListener('loadeddata', onReady);
@@ -403,7 +446,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
       cleanup();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [movie.id, movie.streamUrl, isLocked, reloadNonce]);
+  }, [movie.id, movie.streamUrl, gdriveFileId, gdriveStage, isEmbedPlayer, isLocked, reloadNonce]);
 
   // Apply adaptive quality cap seamlessly when user switches mode
   useEffect(() => {
@@ -694,41 +737,62 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
         </div>
       )}
 
-      {/* Honest one-line remote guidance strictly for Google Drive embeds (cross-origin Drive player blocks remote autoplay) */}
-      {!isLocked && vodEmbed?.providerId === 'gdrive' && (
-        <div className="shrink-0 bg-[#0D1B16] border-b border-amber-300/20 px-4 sm:px-6 py-1.5 text-[11px] sm:text-xs text-amber-200/95 flex items-center justify-between gap-3">
-          <span className="truncate">
-            Reproductor de Google Drive: usa el cursor/mouse sobre el botón Play central. Para Play automático con el control del TV usa enlace directo .mp4 o YouTube.
-          </span>
-        </div>
-      )}
-
-      {/* Viewport-Fitted Video Stage (never overflows TV screen height) */}
+      {/* Viewport-Fitted Video Stage (never overflows TV screen height, zero external redirects) */}
       <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
       {!isLocked && (
         isEmbedPlayer && vodEmbed ? (
-          <iframe
-            ref={iframeRef}
-            key={`${movie.id}_${reloadNonce}`}
-            tabIndex={0}
-            src={vodEmbed.embedUrl}
-            title={movie.title}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-            allowFullScreen
-            referrerPolicy="strict-origin-when-cross-origin"
-            className="w-full h-full border-0 bg-black"
-          />
+          <>
+            <iframe
+              ref={iframeRef}
+              key={`${movie.id}_${reloadNonce}_${gdriveStage}`}
+              tabIndex={0}
+              src={vodEmbed.embedUrl}
+              title={movie.title}
+              sandbox="allow-scripts allow-same-origin allow-presentation allow-forms"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+              allowFullScreen
+              referrerPolicy="strict-origin-when-cross-origin"
+              className="w-full h-full border-0 bg-black"
+            />
+            {/* Shield Drive's top-right pop-out redirect icon if fallback preview is ever used */}
+            {vodEmbed.providerId === 'gdrive' && (
+              <div
+                aria-hidden="true"
+                className="absolute top-0 right-0 z-20 w-16 h-16 bg-black/95 pointer-events-auto"
+              />
+            )}
+          </>
         ) : (
-          <video
-            ref={videoRef}
-            playsInline
-            preload="auto"
-            onPlaying={() => {
-              setIsPlaying(true);
-              setStreamState('playing');
-            }}
-            className="w-full h-full object-contain bg-black"
-          />
+          <>
+            <video
+              ref={videoRef}
+              playsInline
+              preload="auto"
+              onClick={togglePlay}
+              onPlaying={() => {
+                setIsPlaying(true);
+                setStreamState('playing');
+              }}
+              onPause={() => setIsPlaying(false)}
+              className="w-full h-full object-contain bg-black cursor-pointer"
+            />
+            {/* Big, centered 1-click Play button when native video is paused */}
+            {streamState === 'playing' && !isPlaying && (
+              <button
+                type="button"
+                data-tv-autofocus="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  togglePlay();
+                }}
+                aria-label="Reproducir película"
+                className="tv-focus absolute z-20 inline-flex items-center gap-2.5 px-7 py-4 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-lg font-bold shadow-[0_18px_45px_rgba(0,0,0,0.75)] cursor-pointer"
+              >
+                <Play className="w-6 h-6 fill-current" />
+                <span>Reproducir</span>
+              </button>
+            )}
+          </>
         )
       )}
 
