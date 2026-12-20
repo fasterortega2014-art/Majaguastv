@@ -749,11 +749,11 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
         </div>
       )}
 
-      {/* Viewport-Fitted Video Stage (never overflows TV screen height, zero external redirects) */}
+      {/* Viewport-Fitted Centered Video Stage (never overflows TV screen height, zero external redirects) */}
       <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
       {!isLocked && (
         isEmbedPlayer && vodEmbed ? (
-          <>
+          <div className="relative h-full max-h-full aspect-video max-w-full mx-auto bg-black flex items-center justify-center overflow-hidden">
             <iframe
               ref={iframeRef}
               key={`${movie.id}_${reloadNonce}_${gdriveStage}`}
@@ -773,7 +773,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
                 className="absolute top-0 right-0 z-20 w-24 h-20 bg-black pointer-events-auto"
               />
             )}
-          </>
+          </div>
         ) : (
           <>
             <video
@@ -798,10 +798,26 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
                   togglePlay();
                 }}
                 aria-label="Reproducir película"
-                className="tv-focus absolute z-20 inline-flex items-center gap-2.5 px-7 py-4 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-lg font-bold shadow-[0_18px_45px_rgba(0,0,0,0.75)] cursor-pointer"
+                className="tv-focus absolute z-20 inline-flex items-center gap-2.5 px-8 py-4 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-lg font-bold shadow-[0_18px_45px_rgba(0,0,0,0.8)] cursor-pointer"
               >
                 <Play className="w-6 h-6 fill-current" />
                 <span>Reproducir</span>
+              </button>
+            )}
+            {/* Big, centered 1-click Unmute button if browser/Smart TV autoplay started muted */}
+            {streamState === 'playing' && isPlaying && isMuted && (
+              <button
+                type="button"
+                data-tv-autofocus="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleMute();
+                }}
+                aria-label="Activar sonido de la película"
+                className="tv-focus absolute z-20 inline-flex items-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-base font-bold shadow-[0_18px_45px_rgba(0,0,0,0.8)] cursor-pointer"
+              >
+                <Volume2 className="w-5 h-5" />
+                <span>Activar Sonido</span>
               </button>
             )}
           </>
@@ -1062,7 +1078,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
       {/* VOD Controls Overlay (native HTML5 / HLS only; embedded players use their own controls) */}
       {!isEmbedPlayer && (
       <div
-        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/72 to-transparent pt-14 pb-5 px-5 md:px-7 transition-opacity duration-300 ${
+        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/74 to-transparent pt-14 pb-6 px-6 md:px-10 transition-opacity duration-300 ${
           showOverlayBar ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >

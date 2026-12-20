@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import QRCode from 'qrcode';
 import {
+  Play,
   ExternalLink,
   RefreshCw,
   Radio,
@@ -65,6 +66,7 @@ export const SocialLiveStage: React.FC<SocialLiveStageProps> = ({
   const [videoError, setVideoError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState<number>(0);
   const [mutedAutoplay, setMutedAutoplay] = useState<boolean>(false);
+  const [isPlaying, setIsPlaying] = useState<boolean>(true);
 
   // TikTok Live dynamic HLS extraction state
   const [tiktokLoading, setTiktokLoading] = useState<boolean>(false);
@@ -177,10 +179,16 @@ export const SocialLiveStage: React.FC<SocialLiveStageProps> = ({
       video.muted = false;
       const p = video.play();
       if (p !== undefined) {
-        p.catch(() => {
+        p.then(() => {
+          setIsPlaying(true);
+          setMutedAutoplay(false);
+        }).catch(() => {
           video.muted = true;
           setMutedAutoplay(true);
-          video.play().catch(() => {});
+          video
+            .play()
+            .then(() => setIsPlaying(true))
+            .catch(() => setIsPlaying(false));
         });
       }
     };
@@ -248,19 +256,21 @@ export const SocialLiveStage: React.FC<SocialLiveStageProps> = ({
     video.play().catch(() => {});
   };
 
-  // 1. IFRAME EMBED (YouTube Live, Facebook Live, TikTok Video)
+  // 1. IFRAME EMBED (YouTube Live, Facebook Live, TikTok Video) — centered 16:9 fit
   if (resolved.mode === 'iframe' && resolved.embedUrl) {
     return (
-      <div className={`relative bg-black overflow-hidden ${className}`}>
-        <iframe
-          key={`${resolved.embedUrl}-${reloadKey}`}
-          src={resolved.embedUrl}
-          title={title}
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
-          allowFullScreen
-          referrerPolicy="strict-origin-when-cross-origin"
-          className="w-full h-full border-0 bg-black"
-        />
+      <div className={`relative bg-black overflow-hidden flex items-center justify-center ${className}`}>
+        <div className="relative h-full max-h-full aspect-video max-w-full mx-auto bg-black overflow-hidden">
+          <iframe
+            key={`${resolved.embedUrl}-${reloadKey}`}
+            src={resolved.embedUrl}
+            title={title}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+            className="w-full h-full border-0 bg-black"
+          />
+        </div>
       </div>
     );
   }
@@ -368,12 +378,14 @@ export const SocialLiveStage: React.FC<SocialLiveStageProps> = ({
 
   // 4. IN-APP HLS VIDEO STREAM (Direct .m3u8/MP4 OR Live TikTok HLS Stream!)
   return (
-    <div className={`relative bg-black overflow-hidden ${className}`}>
+    <div className={`relative bg-black overflow-hidden flex items-center justify-center ${className}`}>
       <video
         ref={videoRef}
         playsInline
         autoPlay
         controls
+        onPlaying={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
         onError={() =>
           setVideoError(
             resolved.mode === 'tiktok_live'
@@ -407,15 +419,29 @@ export const SocialLiveStage: React.FC<SocialLiveStageProps> = ({
         </div>
       )}
 
-      {/* One-click Unmute button if browser/TV autoplay policy started muted */}
-      {mutedAutoplay && !videoError && (
+      {/* Centered 1-click Play button if paused */}
+      {!isPlaying && !videoError && (
         <button
           type="button"
+          data-tv-autofocus="true"
           onClick={handleUnmute}
-          className="tv-focus absolute top-3 right-3 z-20 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#6BBF1A] hover:bg-[#7AD621] text-[#071104] text-xs font-bold shadow-xl cursor-pointer"
+          className="tv-focus absolute z-20 inline-flex items-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-base sm:text-lg font-bold shadow-[0_18px_45px_rgba(0,0,0,0.82)] cursor-pointer"
         >
-          <Volume2 className="w-4 h-4" />
-          Activar sonido
+          <Play className="w-5 h-5 fill-current" />
+          <span>Reproducir</span>
+        </button>
+      )}
+
+      {/* Centered 1-click Unmute button if browser/TV autoplay policy started muted */}
+      {isPlaying && mutedAutoplay && !videoError && (
+        <button
+          type="button"
+          data-tv-autofocus="true"
+          onClick={handleUnmute}
+          className="tv-focus absolute z-20 inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-base font-bold shadow-[0_18px_45px_rgba(0,0,0,0.82)] cursor-pointer"
+        >
+          <Volume2 className="w-5 h-5" />
+          <span>Activar Sonido</span>
         </button>
       )}
 

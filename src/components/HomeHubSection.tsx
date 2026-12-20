@@ -752,12 +752,12 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
         </section>
       )}
 
-      {/* RAIL 3B: RESÚMENES DE FÚTBOL (YOUTUBE HIGHLIGHTS) */}
+      {/* RAIL 3B: FÚTBOL EN VIVO Y RESÚMENES */}
       {footballHighlights.length > 0 && (
         <section className="space-y-3.5">
           <RailHeader
-            title="Resúmenes de Fútbol"
-            subtitle="Goles, jugadas y resúmenes completos de tus ligas favoritas"
+            title="Fútbol en Vivo y Resúmenes"
+            subtitle="Partidos en directo, goles y resúmenes completos en pantalla completa"
             icon={Trophy}
             iconColorClass="text-[#85E62E]"
             actionLabel="Ver Todos"
@@ -770,54 +770,72 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
             ref={footballRailRef}
             className="flex gap-4 overflow-x-auto tv-scroll py-2 px-1 -mx-1 scroll-smooth"
           >
-            {footballHighlights.slice(0, 12).map((item) => {
-              const label =
-                item.homeTeam && item.awayTeam
-                  ? `${item.homeTeam} vs ${item.awayTeam}`
-                  : item.title;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onOpenFootball(item.id)}
-                  className="tv-focus group w-[270px] sm:w-[295px] shrink-0 rounded-xl overflow-hidden bg-[#0D1B16]/92 border border-amber-200/14 hover:border-[#85E62E]/55 text-left transition-all cursor-pointer flex flex-col"
-                >
-                  <div className="relative aspect-video w-full overflow-hidden bg-[#07110E]">
-                    <ResolvedCoverImage
-                      src={item.thumbnailUrl}
-                      fallback={ARTWORK_ASSETS.sports}
-                      alt={item.title}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/95 via-black/25 to-transparent" />
-                    <div className="absolute bottom-2.5 inset-x-3 flex items-end justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-semibold text-amber-200 truncate">
-                          {item.competition}
-                          {item.score ? ` · ${item.score}` : ''}
-                        </p>
-                        <p className="font-display text-sm font-bold text-white truncate leading-snug">
-                          {label}
-                        </p>
-                      </div>
-                      <span className="w-8 h-8 rounded-lg bg-[#6BBF1A] text-[#061104] flex items-center justify-center shrink-0">
-                        <Play className="w-4 h-4 fill-current" />
-                      </span>
-                    </div>
-                  </div>
-                  {(item.matchDate || item.notes) && (
-                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-300/85">
-                      <span className="truncate">{item.notes || item.title}</span>
-                      {item.matchDate && (
-                        <span className="font-mono tabular-nums text-[11px] text-slate-400 shrink-0">
-                          {item.matchDate}
-                        </span>
+            {[...footballHighlights]
+              .sort(
+                (a, b) =>
+                  Number(b.matchDate.trim().toUpperCase().startsWith('EN VIVO')) -
+                  Number(a.matchDate.trim().toUpperCase().startsWith('EN VIVO'))
+              )
+              .slice(0, 12)
+              .map((item) => {
+                const isLive = item.matchDate.trim().toUpperCase().startsWith('EN VIVO');
+                const label =
+                  item.homeTeam && item.awayTeam
+                    ? `${item.homeTeam} vs ${item.awayTeam}`
+                    : item.title;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onOpenFootball(item.id)}
+                    className="tv-focus group w-[270px] sm:w-[295px] shrink-0 rounded-xl overflow-hidden bg-[#0D1B16]/92 border border-amber-200/14 hover:border-[#85E62E]/55 text-left transition-all cursor-pointer flex flex-col"
+                  >
+                    <div className="relative aspect-video w-full overflow-hidden bg-[#07110E]">
+                      <ResolvedCoverImage
+                        src={item.thumbnailUrl}
+                        fallback={ARTWORK_ASSETS.sports}
+                        alt={item.title}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/95 via-black/25 to-transparent" />
+                      {isLive && (
+                        <div className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-red-600/95 text-[10px] font-bold uppercase tracking-wider text-white shadow">
+                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                          EN VIVO
+                        </div>
                       )}
+                      <div className="absolute bottom-2.5 inset-x-3 flex items-end justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold text-amber-200 truncate">
+                            {item.competition}
+                            {item.score ? ` · ${item.score}` : ''}
+                          </p>
+                          <p className="font-display text-sm font-bold text-white truncate leading-snug">
+                            {label}
+                          </p>
+                        </div>
+                        <span className="w-8 h-8 rounded-lg bg-[#6BBF1A] text-[#061104] flex items-center justify-center shrink-0">
+                          <Play className="w-4 h-4 fill-current" />
+                        </span>
+                      </div>
                     </div>
-                  )}
-                </button>
-              );
-            })}
+                    {(item.matchDate || item.notes) && (
+                      <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-300/85">
+                        <span className="truncate">{item.notes || item.title}</span>
+                        {item.matchDate && (
+                          <span
+                            className={`font-mono tabular-nums text-[11px] shrink-0 ${
+                              isLive ? 'text-red-400 font-bold' : 'text-slate-400'
+                            }`}
+                          >
+                            {item.matchDate}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
           </div>
         </section>
       )}

@@ -601,7 +601,7 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
       className="fixed inset-0 z-[100] bg-black flex flex-col w-screen h-screen h-[100dvh] overflow-hidden select-none"
     >
       {/* SLIM SMART TV CINEMA HEADER (Always visible, D-pad friendly, fits 100% on TV) */}
-      <div className="z-30 flex items-center justify-between gap-3 px-3 sm:px-5 h-14 sm:h-16 shrink-0 bg-[#07110E]/96 border-b border-white/10">
+      <div className="z-30 flex items-center justify-between gap-3 px-4 sm:px-6 h-14 shrink-0 bg-[#07110E]/96 border-b border-white/10">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <button
             type="button"
@@ -634,13 +634,13 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
 
         {/* Smart TV Playback & Navigation Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {(playerKind === 'youtube' || playerKind === 'native') && (
+          {(playerKind === 'youtube' || playerKind === 'native') ? (
             <>
               <button
                 type="button"
                 data-tv-autofocus="true"
                 onClick={togglePlayPause}
-                className="tv-focus inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
+                className="tv-focus inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
               >
                 {isPlaying ? (
                   <>
@@ -684,6 +684,16 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
                 {isMuted ? <VolumeX className="w-4 h-4 text-amber-300" /> : <Volume2 className="w-4 h-4" />}
               </button>
             </>
+          ) : (
+            <button
+              type="button"
+              data-tv-autofocus="true"
+              onClick={togglePlayPause}
+              className="tv-focus inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-current shrink-0" />
+              <span>Reproducir</span>
+            </button>
           )}
 
           {hasMultiple && (
@@ -731,7 +741,7 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
         </div>
       </div>
 
-      {/* FULL-SCREEN IN-APP VIDEO STAGE (Zero redirects outside the app) */}
+      {/* FULL-SCREEN CENTERED 16:9 IN-APP VIDEO STAGE (Zero redirects outside the app) */}
       <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
         {playerKind === 'native' ? (
           <>
@@ -753,7 +763,7 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
               <div className="absolute inset-0 z-10 bg-[#06100C]/90 flex flex-col items-center justify-center gap-3 p-6 text-center">
                 <Loader2 className="w-9 h-9 text-[#85E62E] animate-spin" />
                 <p className="font-display text-base font-semibold text-white">
-                  Cargando resumen completo...
+                  {isLiveMatch ? 'Conectando partido en vivo...' : 'Cargando resumen completo...'}
                 </p>
               </div>
             )}
@@ -762,12 +772,27 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
             {nativeState === 'playing' && !isPlaying && (
               <button
                 type="button"
+                data-tv-autofocus="true"
                 onClick={togglePlayPause}
-                aria-label="Reproducir resumen"
-                className="tv-focus absolute z-20 inline-flex items-center gap-2.5 px-7 py-4 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-lg font-bold shadow-[0_18px_45px_rgba(0,0,0,0.75)] cursor-pointer"
+                aria-label="Reproducir video"
+                className="tv-focus absolute z-20 inline-flex items-center gap-2.5 px-8 py-4 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-lg font-bold shadow-[0_18px_45px_rgba(0,0,0,0.8)] cursor-pointer"
               >
                 <Play className="w-6 h-6 fill-current" />
                 <span>Reproducir</span>
+              </button>
+            )}
+
+            {/* Centered big Unmute button when autoplay started muted */}
+            {nativeState === 'playing' && isPlaying && isMuted && (
+              <button
+                type="button"
+                data-tv-autofocus="true"
+                onClick={toggleMute}
+                aria-label="Activar sonido"
+                className="tv-focus absolute z-20 inline-flex items-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-base font-bold shadow-[0_18px_45px_rgba(0,0,0,0.8)] cursor-pointer"
+              >
+                <Volume2 className="w-5 h-5" />
+                <span>Activar Sonido</span>
               </button>
             )}
 
@@ -808,7 +833,7 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
 
             {/* Clean bottom timeline scrubber for native videos */}
             {nativeState === 'playing' && duration > 0 && (
-              <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-5 pt-10 pb-4">
+              <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-6 pt-10 pb-5">
                 <div className="max-w-5xl mx-auto flex items-center gap-3">
                   <span className="font-mono tabular-nums text-xs text-slate-200 w-12 shrink-0">
                     {formatVideoTime(currentTime)}
@@ -831,8 +856,8 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
             )}
           </>
         ) : (
-          <>
-            {/* Sandboxed zero-redirect iframe (omits allow-popups & allow-top-navigation so viewer NEVER leaves the app) */}
+          <div className="relative h-full max-h-full aspect-video max-w-full mx-auto bg-black flex items-center justify-center overflow-hidden">
+            {/* Sandboxed zero-redirect iframe (exact centered 16:9 fit so Play/Fullscreen controls never clip on Smart TV) */}
             <iframe
               ref={iframeRef}
               key={`${highlight.id}-${useNoCookie ? 'nc' : 'yt'}-${gdriveStage}-${reloadKey}`}
@@ -903,7 +928,7 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
                 </div>
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
 

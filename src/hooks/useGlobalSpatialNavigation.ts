@@ -355,10 +355,11 @@ export function useGlobalSpatialNavigation(screenKey: string): void {
       if (nextTarget) {
         e.preventDefault();
         nextTarget.focus({ preventScroll: true });
+        const inStickyHeader = Boolean(nextTarget.closest('header'));
         nextTarget.scrollIntoView({
           behavior: 'smooth',
-          block: 'nearest',
-          inline: 'nearest',
+          block: inStickyHeader ? 'nearest' : 'center',
+          inline: 'center',
         });
       }
     };

@@ -125,11 +125,16 @@ export const CommunityEventsSection: React.FC<CommunityEventsSectionProps> = ({
 
   return (
     <section className="space-y-6">
-      {/* ACTIVE COMMUNITY EVENT STAGE */}
+      {/* ACTIVE COMMUNITY EVENT STAGE (Centered & viewport-fitted for Smart TV) */}
       {activeEvent && activeResolved && activeStatus && (
-        <div className="rounded-2xl overflow-hidden border border-amber-200/20 bg-[#08130F] shadow-[0_24px_70px_rgba(0,0,0,0.78)]">
+        <div className="max-w-5xl mx-auto rounded-2xl overflow-hidden border border-amber-200/20 bg-[#08130F] shadow-[0_24px_70px_rgba(0,0,0,0.78)]">
           {/* Player Viewport */}
-          <div ref={stageRef} className="relative aspect-video w-full bg-black">
+          <div
+            ref={stageRef}
+            className={`relative w-full bg-black flex items-center justify-center ${
+              isFullscreen ? 'h-screen h-[100dvh]' : 'aspect-video max-h-[64vh]'
+            }`}
+          >
             <SocialLiveStage
               streamUrl={activeEvent.streamUrl}
               title={activeEvent.title}
@@ -189,6 +194,7 @@ export const CommunityEventsSection: React.FC<CommunityEventsSectionProps> = ({
             <div className="shrink-0 flex items-center gap-2.5">
               <button
                 type="button"
+                data-tv-autofocus="true"
                 onClick={toggleFullscreen}
                 className="tv-focus h-11 px-4 rounded-xl bg-[#6BBF1A] hover:bg-[#7AD621] text-[#071104] text-xs font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
               >

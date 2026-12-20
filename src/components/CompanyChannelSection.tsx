@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Building2,
   Upload,
+  Volume2,
 } from 'lucide-react';
 import {
   COMPANY_VIDEO_CATEGORIES,
@@ -71,12 +72,15 @@ const DirectCorporateVideoPlayer: React.FC<DirectCorporateVideoPlayerProps> = ({
   qualityModeRef.current = qualityMode;
   const [playError, setPlayError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
 
   useEffect(() => {
     const el = videoRef.current;
     if (!el || !resolvedUrl) return;
 
     setPlayError(null);
+    setIsMuted(false);
     if (hlsRef.current) {
       hlsRef.current.destroy();
       hlsRef.current = null;
@@ -85,12 +89,19 @@ const DirectCorporateVideoPlayer: React.FC<DirectCorporateVideoPlayerProps> = ({
     const isHls = !isUploadedMediaUri(video.videoUrl) && resolvedUrl.toLowerCase().includes('.m3u8');
 
     const tryAutoPlay = () => {
+      el.muted = false;
       const p = el.play();
       if (p !== undefined) {
-        p.catch(() => {
+        p.then(() => {
+          setIsPlaying(true);
+          setIsMuted(false);
+        }).catch(() => {
           // If browser blocks unmuted autoplay, start muted so the channel still rolls
           el.muted = true;
-          el.play().catch(() => {});
+          setIsMuted(true);
+          el.play()
+            .then(() => setIsPlaying(true))
+            .catch(() => setIsPlaying(false));
         });
       }
     };
@@ -129,6 +140,15 @@ const DirectCorporateVideoPlayer: React.FC<DirectCorporateVideoPlayerProps> = ({
     }
   }, [qualityMode]);
 
+  const handleCenteredPlay = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.muted = false;
+    el.volume = 1;
+    setIsMuted(false);
+    el.play().then(() => setIsPlaying(true)).catch(() => {});
+  };
+
   if (mediaLoading) {
     return (
       <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-[#060E0B] text-slate-200 p-6">
@@ -158,19 +178,48 @@ const DirectCorporateVideoPlayer: React.FC<DirectCorporateVideoPlayerProps> = ({
   }
 
   return (
-    <div className="relative w-full h-full bg-black">
+    <div className="relative w-full h-full bg-black flex items-center justify-center">
       <video
         ref={videoRef}
         controls
         playsInline
         preload="metadata"
         poster={resolvedPoster || ARTWORK_ASSETS.centralAzucareroMajaguas}
+        onPlaying={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
         onEnded={onEnded}
         onError={() =>
           setPlayError('Error al reproducir este video. Verifica el formato MP4/WebM o avanza al siguiente.')
         }
         className="w-full h-full object-contain bg-black"
       />
+
+      {/* Big centered Play button when paused */}
+      {!isPlaying && (
+        <button
+          type="button"
+          data-tv-autofocus="true"
+          onClick={handleCenteredPlay}
+          className="tv-focus absolute z-20 inline-flex items-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-base sm:text-lg font-bold shadow-[0_18px_45px_rgba(0,0,0,0.8)] cursor-pointer"
+        >
+          <Play className="w-5 h-5 fill-current" />
+          <span>Reproducir</span>
+        </button>
+      )}
+
+      {/* Big centered Unmute button when autoplay started muted */}
+      {isPlaying && isMuted && (
+        <button
+          type="button"
+          data-tv-autofocus="true"
+          onClick={handleCenteredPlay}
+          className="tv-focus absolute z-20 inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-base font-bold shadow-[0_18px_45px_rgba(0,0,0,0.8)] cursor-pointer"
+        >
+          <Volume2 className="w-5 h-5" />
+          <span>Activar Sonido</span>
+        </button>
+      )}
+
       {/* Discreet TV Channel Bug (top-right corner) */}
       <div className="pointer-events-none absolute top-3.5 right-4 z-10 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/55 backdrop-blur-md border border-white/12">
         <img
@@ -351,10 +400,10 @@ export const CompanyChannelSection: React.FC<CompanyChannelSectionProps> = ({
         </div>
       </div>
 
-      {/* MAIN 16:9 CORPORATE TV PLAYER STAGE */}
+      {/* MAIN CENTERED 16:9 CORPORATE TV PLAYER STAGE (fits Smart TV viewport cleanly) */}
       {activeVideo && (
-        <div className="rounded-2xl overflow-hidden bg-[#0A1611] border border-amber-200/20 shadow-[0_24px_70px_rgba(0,0,0,0.72)]">
-          <div className="relative aspect-video w-full bg-black">
+        <div className="max-w-5xl mx-auto rounded-2xl overflow-hidden bg-[#0A1611] border border-amber-200/20 shadow-[0_24px_70px_rgba(0,0,0,0.72)]">
+          <div className="relative aspect-video w-full max-h-[64vh] mx-auto bg-black flex items-center justify-center">
             {isDirectOrUploaded ? (
               <DirectCorporateVideoPlayer
                 key={activeVideo.id}

@@ -447,7 +447,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
   return (
     <div
       ref={screenRef}
-      className="relative min-h-screen md:h-screen md:max-h-screen md:overflow-hidden w-full bg-[#07110E] text-[#F4F7F5] flex flex-col justify-between overflow-x-hidden"
+      className="relative min-h-screen md:h-[100dvh] md:max-h-[100dvh] md:overflow-hidden w-full bg-[#07110E] text-[#F4F7F5] flex flex-col justify-between overflow-x-hidden"
     >
       {/* Full-bleed Venezuelan Llanos golden-hour backdrop with balanced contrast scrim */}
       <div className="absolute inset-0 z-0 pointer-events-none">
@@ -468,7 +468,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authNotice }) => {
       <div className="relative z-10 h-0.5 w-full shrink-0 bg-gradient-to-r from-[#6BBF1A] via-[#F59E0B] to-[#6BBF1A] opacity-80" />
 
       {/* Main 16:9 Smart TV 2-column stage: zero vertical scroll on horizontal displays (md+) */}
-      <main className="relative z-10 flex-1 min-h-0 w-full max-w-[1400px] mx-auto px-5 md:px-10 lg:px-14 py-3 md:py-4 flex items-center">
+      <main className="relative z-10 flex-1 min-h-0 w-full max-w-[1400px] mx-auto px-6 md:px-12 lg:px-16 py-4 flex items-center justify-center">
         <div className="w-full grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 lg:gap-12 items-center">
           {/* Left Column: Welcome Banner (or docked Smart TV Keyboard on horizontal TV screens) */}
           <div className="md:col-span-6 flex flex-col justify-center space-y-4 lg:space-y-6">

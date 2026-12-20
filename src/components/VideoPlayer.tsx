@@ -1,6 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import {
+  Play,
+  Pause,
   Maximize,
   Minimize,
   Star,
@@ -317,6 +319,57 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      video.muted = false;
+      video.volume = 1;
+      setAutoplayMuted(false);
+      video
+        .play()
+        .then(() => {
+          setIsPlaying(true);
+          setStreamState('playing');
+        })
+        .catch(() => {
+          video.muted = true;
+          setAutoplayMuted(true);
+          video
+            .play()
+            .then(() => {
+              setIsPlaying(true);
+              setStreamState('playing');
+            })
+            .catch(() => {});
+        });
+    } else {
+      video.pause();
+      setIsPlaying(false);
+    }
+  }, []);
+
+  const unmuteManually = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = false;
+    video.volume = 1;
+    setAutoplayMuted(false);
+    if (video.paused) {
+      video.play().then(() => setIsPlaying(true)).catch(() => {});
+    }
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      el.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
+
   // Keyboard shortcuts for player (F = fullscreen, Space = play/pause)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -327,7 +380,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         e.preventDefault();
         toggleFullscreen();
         onUserActivity?.();
-      } else if (e.key === ' ' && !isLocked) {
+      } else if (e.key === ' ' && !isLocked && !isSocialChannel) {
         e.preventDefault();
         togglePlay();
         onUserActivity?.();
@@ -335,36 +388,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
-
-  const togglePlay = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (video.paused) {
-      video.play().then(() => setIsPlaying(true)).catch(() => {});
-    } else {
-      video.pause();
-      setIsPlaying(false);
-    }
-  };
-
-  const unmuteManually = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    video.muted = false;
-    video.volume = 1;
-    setAutoplayMuted(false);
-  };
-
-  const toggleFullscreen = () => {
-    const el = containerRef.current;
-    if (!el) return;
-    if (!document.fullscreenElement) {
-      el.requestFullscreen?.().catch(() => {});
-    } else {
-      document.exitFullscreen?.().catch(() => {});
-    }
-  };
+  }, [isLocked, isSocialChannel, toggleFullscreen, togglePlay, onUserActivity]);
 
   const showBar = controlsVisible || !isPlaying || streamState !== 'playing';
 
@@ -425,9 +449,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       onFocusCapture={onUserActivity}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`relative w-full overflow-hidden bg-black select-none ${
+      className={`relative w-full flex items-center justify-center overflow-hidden bg-black select-none ${
         edgeToEdge
-          ? 'h-screen w-screen rounded-none border-0'
+          ? 'h-screen h-[100dvh] w-full rounded-none border-0'
           : 'aspect-video rounded-2xl border border-amber-200/20 shadow-[0_20px_60px_rgba(0,0,0,0.6)]'
       }`}
     >
@@ -442,15 +466,61 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         />
       ) : (
         !isLocked && (
-          <video
-            ref={videoRef}
-            playsInline
-            onPlaying={() => {
-              setIsPlaying(true);
-              setStreamState('playing');
-            }}
-            className="w-full h-full object-contain bg-black"
-          />
+          <>
+            <video
+              ref={videoRef}
+              playsInline
+              onClick={() => {
+                if (!isPlaying) {
+                  togglePlay();
+                } else if (autoplayMuted) {
+                  unmuteManually();
+                }
+              }}
+              onPlaying={() => {
+                setIsPlaying(true);
+                setStreamState('playing');
+              }}
+              onPause={() => setIsPlaying(false)}
+              className="w-full h-full object-contain bg-black"
+            />
+
+            {/* Big centered 1-click Play button when Live TV playback is paused */}
+            {streamState === 'playing' && !isPlaying && (
+              <button
+                type="button"
+                data-tv-autofocus="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  togglePlay();
+                  onUserActivity?.();
+                }}
+                aria-label={`Reproducir ${channel.name}`}
+                className="tv-focus absolute z-20 inline-flex items-center gap-3 px-8 py-4 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-lg sm:text-xl font-bold shadow-[0_20px_55px_rgba(0,0,0,0.82)] cursor-pointer"
+              >
+                <Play className="w-6 h-6 fill-current shrink-0" />
+                <span>Reproducir en Vivo</span>
+              </button>
+            )}
+
+            {/* Big centered 1-click Unmute button if browser/Smart TV autoplay started muted */}
+            {streamState === 'playing' && isPlaying && autoplayMuted && (
+              <button
+                type="button"
+                data-tv-autofocus="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  unmuteManually();
+                  onUserActivity?.();
+                }}
+                aria-label="Activar sonido del canal"
+                className="tv-focus absolute z-20 inline-flex items-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#76DF24] hover:bg-[#88EE35] text-[#051004] font-display text-base sm:text-lg font-bold shadow-[0_20px_55px_rgba(0,0,0,0.82)] cursor-pointer"
+              >
+                <Volume2 className="w-5 h-5 shrink-0" />
+                <span>Activar Sonido</span>
+              </button>
+            )}
+          </>
         )
       )}
 
@@ -533,10 +603,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         );
       })()}
 
-      {/* Streamlined Broadcast OSD & Action Bar (Auto-hides cleanly after 4s inactivity) */}
+      {/* Streamlined Broadcast OSD & Action Bar (Auto-hides cleanly after 4s inactivity, TV overscan-safe padding) */}
       <div
         aria-hidden={!showBar}
-        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/72 to-transparent pt-20 pb-6 px-6 md:px-10 transition-all duration-300 ${
+        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/74 to-transparent pt-20 pb-7 md:pb-8 px-6 md:px-12 transition-all duration-300 ${
           showBar
             ? 'opacity-100 translate-y-0 pointer-events-auto'
             : 'opacity-0 translate-y-4 pointer-events-none'
@@ -567,8 +637,24 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             </p>
           </div>
 
-          {/* Right: Clean Compact Action Controls (Touch-only CH-/CH+ + Quality/Eco, Save Favorite, EPG Guide, Fullscreen) */}
+          {/* Right: Clean Compact Action Controls */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!isLocked && !isSocialChannel && streamState === 'playing' && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  togglePlay();
+                  onUserActivity?.();
+                }}
+                aria-label={isPlaying ? 'Pausar canal' : 'Reproducir canal'}
+                className="tv-focus h-10 px-3.5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+                <span>{isPlaying ? 'Pausar' : 'Play'}</span>
+              </button>
+            )}
+
             {/* Compact CH-/CH+ shown ONLY on mobile/tablet touch screens (hidden on Smart TV & desktop) */}
             <div className="flex lg:hidden items-center gap-1.5">
               <button

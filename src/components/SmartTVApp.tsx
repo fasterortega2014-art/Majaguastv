@@ -893,7 +893,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     <div
       className={`relative text-[#F4F7F5] flex flex-col ${
         isLiveFullscreen
-          ? 'w-screen h-screen overflow-hidden bg-black'
+          ? 'w-full h-screen h-[100dvh] overflow-hidden bg-black'
           : 'min-h-screen bg-[#07110E]'
       }`}
     >
@@ -934,7 +934,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
             <ChristmasHeaderGarland />
           </>
         )}
-        <div className="max-w-[1440px] mx-auto px-5 md:px-10 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-[1440px] mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-3 lg:gap-5">
           {/* Zone 1: Single-line Seamless Transparent Brand Logo */}
           <button
             type="button"
@@ -943,18 +943,18 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               setChannelDrawerOpen(false);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="tv-focus inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer rounded-lg py-1.5"
+            className="tv-focus inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer rounded-lg py-1.5"
           >
             <MajaguasLogo
-              imgClassName="h-10 md:h-11 w-auto object-contain drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]"
+              imgClassName="h-9 md:h-10 w-auto object-contain drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]"
               fallbackClassName="font-display text-lg font-bold tracking-tight text-white"
             />
           </button>
 
-          {/* Zone 2: Clean Single-Line Typography Nav Links with Pro Icons */}
+          {/* Zone 2: Clean Single-Line Centered Smart TV Navigation Strip */}
           <nav
             aria-label="Navegación principal Smart TV"
-            className="flex items-center gap-2 md:gap-4 overflow-x-auto tv-scroll py-2 px-2 -my-2"
+            className="flex-1 min-w-0 flex items-center justify-start lg:justify-center gap-1 xl:gap-2.5 overflow-x-auto tv-scroll py-2 px-1.5 -my-2"
           >
             {navItems.map((item) => {
               const active = section === item.id;
@@ -967,14 +967,14 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                     setSection(item.id);
                     setChannelDrawerOpen(false);
                   }}
-                  className={`tv-focus relative py-2 px-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer rounded-lg inline-flex items-center gap-2 ${
+                  className={`tv-focus relative py-2 px-2 xl:px-2.5 text-xs xl:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer rounded-lg inline-flex items-center gap-1.5 ${
                     active
                       ? 'text-white font-semibold'
                       : 'text-slate-300/90 hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
                   <Icon
-                    className={`w-4 h-4 shrink-0 transition-colors ${
+                    className={`w-3.5 h-3.5 xl:w-4 xl:h-4 shrink-0 transition-colors ${
                       active ? colorClass : `${colorClass} opacity-80`
                     }`}
                   />
@@ -983,7 +983,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                     <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
                   )}
                   {active && (
-                    <span className="absolute inset-x-2.5 bottom-0 h-0.5 rounded-full bg-gradient-to-r from-[#85E62E] to-amber-300" />
+                    <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-gradient-to-r from-[#85E62E] to-amber-300" />
                   )}
                 </button>
               );
@@ -1136,9 +1136,9 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         </div>
       )}
 
-      {/* VIEW 1: TRUE 100vw x 100vh EDGE-TO-EDGE FULLSCREEN LIVE TV */}
+      {/* VIEW 1: TRUE 100% EDGE-TO-EDGE CENTERED FULLSCREEN LIVE TV */}
       {isLiveFullscreen && (
-        <div className="relative w-screen h-screen overflow-hidden bg-black">
+        <div className="relative w-full h-screen h-[100dvh] overflow-hidden bg-black flex items-center justify-center">
           <VideoPlayer
             channel={activeChannel}
             viewerPlan={session.plan}
@@ -1489,6 +1489,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
                         <div className="pt-0.5 flex flex-wrap items-center gap-3">
                           <button
                             type="button"
+                            data-tv-autofocus="true"
                             onClick={() => {
                               setActiveMovieId(featured.id);
                             }}

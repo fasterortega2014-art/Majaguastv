@@ -9,12 +9,16 @@ import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -24,7 +28,10 @@ public class MainActivity extends Activity {
     private static final String APP_URL = "https://majaguastv.vercel.app";
     private static final long DOUBLE_BACK_EXIT_WINDOW_MS = 2500L;
 
+    private FrameLayout rootContainer;
     private WebView webView;
+    private View customFullscreenView;
+    private WebChromeClient.CustomViewCallback customViewCallback;
     private long lastBackPressedAt = 0L;
     private Toast exitToast;
 
@@ -49,12 +56,21 @@ public class MainActivity extends Activity {
         try {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+            rootContainer = new FrameLayout(this);
+            rootContainer.setBackgroundColor(Color.BLACK);
+
             webView = new WebView(this);
             webView.setBackgroundColor(Color.BLACK);
+            webView.setScrollBarStyle(WebView.SCROLLBARS_INSIDE_OVERLAY);
+            webView.setHorizontalScrollBarEnabled(false);
 
             WebSettings settings = webView.getSettings();
             settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
+            settings.setDatabaseEnabled(true);
+            settings.setUseWideViewPort(true);
+            settings.setLoadWithOverviewMode(true);
+            settings.setTextZoom(100);
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setSupportMultipleWindows(false);
             settings.setJavaScriptCanOpenWindowsAutomatically(false);
@@ -63,13 +79,56 @@ public class MainActivity extends Activity {
                 settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
             }
 
+            webView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public void onShowCustomView(View view, CustomViewCallback callback) {
+                    if (customFullscreenView != null) {
+                        onHideCustomView();
+                    }
+                    customFullscreenView = view;
+                    customViewCallback = callback;
+                    if (rootContainer != null) {
+                        rootContainer.addView(
+                                view,
+                                new FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        Gravity.CENTER
+                                )
+                        );
+                    }
+                    if (webView != null) {
+                        webView.setVisibility(View.GONE);
+                    }
+                }
+
+                @Override
+                public void onHideCustomView() {
+                    if (customFullscreenView != null && rootContainer != null) {
+                        rootContainer.removeView(customFullscreenView);
+                        customFullscreenView = null;
+                    }
+                    if (customViewCallback != null) {
+                        try {
+                            customViewCallback.onCustomViewHidden();
+                        } catch (Throwable ignored) {
+                        }
+                        customViewCallback = null;
+                    }
+                    if (webView != null) {
+                        webView.setVisibility(View.VISIBLE);
+                        webView.requestFocus();
+                    }
+                }
+            });
+
             webView.setWebViewClient(new WebViewClient() {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                     if (request == null || request.getUrl() == null) return true;
                     try {
                         Uri uri = request.getUrl();
-                        // Allow embedded video players (YouTube, Vimeo, Drive fallback, etc.) inside iframes
+                        // Allow embedded video players (YouTube, Pelota Libre, Vimeo, Drive fallback, etc.) inside iframes
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && !request.isForMainFrame()) {
                             String scheme = uri.getScheme();
                             return scheme == null || !"https".equalsIgnoreCase(scheme);
@@ -95,7 +154,14 @@ public class MainActivity extends Activity {
             webView.setFocusable(true);
             webView.setFocusableInTouchMode(true);
 
-            setContentView(webView);
+            rootContainer.addView(
+                    webView,
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+            );
+            setContentView(rootContainer);
             webView.requestFocus();
             webView.clearCache(true);
             webView.loadUrl(APP_URL);
@@ -126,6 +192,23 @@ public class MainActivity extends Activity {
 
     private void handleRemoteBackPress() {
         try {
+            if (customFullscreenView != null && webView != null) {
+                webView.evaluateJavascript(
+                        "(function(){ try { if (document.fullscreenElement) { document.exitFullscreen(); } } catch(e) {} })()",
+                        null
+                );
+                if (rootContainer != null) {
+                    rootContainer.removeView(customFullscreenView);
+                    customFullscreenView = null;
+                }
+                if (customViewCallback != null) {
+                    customViewCallback.onCustomViewHidden();
+                    customViewCallback = null;
+                }
+                webView.setVisibility(View.VISIBLE);
+                webView.requestFocus();
+                return;
+            }
             if (webView != null) {
                 webView.evaluateJavascript(
                         "(function(){ try { return typeof window.__majaguasHandleBack === 'function' ? window.__majaguasHandleBack() : 'fallback'; } catch(e) { return 'fallback'; } })()",
