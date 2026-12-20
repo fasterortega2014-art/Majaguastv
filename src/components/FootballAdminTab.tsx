@@ -59,17 +59,43 @@ function getTodayLabel(): string {
   }
 }
 
+function isDirectMediaStreamUrl(rawUrl: string): boolean {
+  const clean = rawUrl.trim().toLowerCase().split('?')[0].split('#')[0];
+  return /\.(m3u8|mp4|webm|mov|m4v|ogg|ts)$/.test(clean);
+}
+
+function getSafeHttpsWebEmbedUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || isDirectMediaStreamUrl(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 function detectSourceSummary(url: string): {
   valid: boolean;
   label: string;
   detail: string;
   youtubeId: string | null;
   gdriveId: string | null;
+  webEmbedUrl: string | null;
   isUploaded: boolean;
 } {
   const trimmed = url.trim();
   if (!trimmed) {
-    return { valid: false, label: '', detail: '', youtubeId: null, gdriveId: null, isUploaded: false };
+    return {
+      valid: false,
+      label: '',
+      detail: '',
+      youtubeId: null,
+      gdriveId: null,
+      webEmbedUrl: null,
+      isUploaded: false,
+    };
   }
   if (isUploadedMediaUri(trimmed)) {
     return {
@@ -78,6 +104,7 @@ function detectSourceSummary(url: string): {
       detail: 'Se reproduce 100% directo dentro de la app sin bloqueos externos.',
       youtubeId: null,
       gdriveId: null,
+      webEmbedUrl: null,
       isUploaded: true,
     };
   }
@@ -85,10 +112,11 @@ function detectSourceSummary(url: string): {
   if (ytId) {
     return {
       valid: true,
-      label: 'Video de YouTube detectado',
-      detail: `ID ${ytId} · Pulsa «Probar video aquí» para confirmar que el canal permite verlo completo dentro de la app.`,
+      label: 'Video / En Vivo de YouTube detectado',
+      detail: `ID ${ytId} · Pulsa «Probar video aquí» para confirmar que permite verlo completo dentro de la app.`,
       youtubeId: ytId,
       gdriveId: null,
+      webEmbedUrl: null,
       isUploaded: false,
     };
   }
@@ -100,6 +128,7 @@ function detectSourceSummary(url: string): {
       detail: 'Se reproduce 100% nativo en pantalla completa dentro de la app (asegúrate que el enlace sea público).',
       youtubeId: null,
       gdriveId: driveId,
+      webEmbedUrl: null,
       isUploaded: false,
     };
   }
@@ -111,25 +140,42 @@ function detectSourceSummary(url: string): {
       detail: 'Se reproduce incrustado en pantalla completa dentro de la app sin salir.',
       youtubeId: null,
       gdriveId: null,
+      webEmbedUrl: null,
       isUploaded: false,
     };
   }
-  if (SCHEMA_LIMITS.STREAM_URL_REGEX.test(trimmed)) {
+  if (isDirectMediaStreamUrl(trimmed) && SCHEMA_LIMITS.STREAM_URL_REGEX.test(trimmed)) {
     return {
       valid: true,
-      label: 'Enlace de video directo (.mp4 / .m3u8)',
-      detail: 'Se reproduce 100% nativo dentro de la app sin restricciones.',
+      label: 'Señal / video directo (.m3u8 / .mp4)',
+      detail: 'Se reproduce 100% nativo en pantalla completa dentro de la app.',
       youtubeId: null,
       gdriveId: null,
+      webEmbedUrl: null,
+      isUploaded: false,
+    };
+  }
+  const webEmbed = getSafeHttpsWebEmbedUrl(trimmed);
+  if (webEmbed) {
+    return {
+      valid: true,
+      label: 'Reproductor web incrustado (HTTPS)',
+      detail:
+        'Se abre dentro de la app en modo protegido sin ventanas emergentes. Pulsa «Probar video aquí» para verificar que el servidor permita reproducción incrustada.',
+      youtubeId: null,
+      gdriveId: null,
+      webEmbedUrl: webEmbed,
       isUploaded: false,
     };
   }
   return {
     valid: false,
     label: 'Enlace no reconocido',
-    detail: 'Pega un enlace que comience por https:// (YouTube, Google Drive, .mp4, .m3u8) o sube un video.',
+    detail:
+      'Pega un enlace que comience por https:// (YouTube, reproductor embed HTTPS, Google Drive, .m3u8 o .mp4) o sube un video.',
     youtubeId: null,
     gdriveId: null,
+    webEmbedUrl: null,
     isUploaded: false,
   };
 }
@@ -465,7 +511,9 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
       return `https://www.youtube.com/embed/${encodeURIComponent(sourceInfo.youtubeId)}?autoplay=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1${origin}`;
     }
     const embed = resolveVodEmbedUrl(youtubeUrl);
-    return embed?.embedUrl || null;
+    if (embed?.embedUrl) return embed.embedUrl;
+    if (sourceInfo.webEmbedUrl) return sourceInfo.webEmbedUrl;
+    return null;
   }, [showLiveTest, sourceInfo, youtubeUrl]);
 
   const testNativeUrl = useMemo(() => {
@@ -488,13 +536,14 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
           <div>
             <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
               <Trophy className="w-5 h-5 text-[#85E62E]" />
-              {editing ? 'Editar Resumen de Fútbol' : 'Subir Resumen de Fútbol'}
+              {editing ? 'Editar Partido / Resumen' : 'Publicar Partido en Vivo o Resumen'}
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
-              Pega el enlace de <strong className="text-white">YouTube</strong>,{' '}
-              <strong className="text-white">Google Drive</strong>, video directo (.mp4/.m3u8) o
-              sube un clip. Tus clientes verán el video completo en pantalla completa dentro de la
-              app.
+              Pega un enlace autorizado de <strong className="text-white">YouTube / Live</strong>,{' '}
+              <strong className="text-white">reproductor web HTTPS</strong>,{' '}
+              <strong className="text-white">Google Drive</strong> o señal{' '}
+              <strong className="text-white">.m3u8 / .mp4</strong> para verlo en pantalla completa
+              dentro de la app.
             </p>
           </div>
           {editing && (
@@ -509,11 +558,45 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
           )}
         </div>
 
+        {/* LIVE MATCH VS HIGHLIGHT MODE SWITCH */}
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#07110E] border border-white/10 w-fit">
+          <button
+            type="button"
+            onClick={() => {
+              setMatchDate('EN VIVO');
+              setFeatured(true);
+            }}
+            className={`tv-focus px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+              matchDate.trim().toUpperCase().startsWith('EN VIVO')
+                ? 'bg-red-600 text-white'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-current" />
+            Partido en Vivo
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (matchDate.trim().toUpperCase().startsWith('EN VIVO')) {
+                setMatchDate(getTodayLabel());
+              }
+            }}
+            className={`tv-focus px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+              !matchDate.trim().toUpperCase().startsWith('EN VIVO')
+                ? 'bg-[#6BBF1A] text-[#051004]'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            Resumen / Repetición
+          </button>
+        </div>
+
         {/* VIDEO LINK + DIRECT UPLOAD + LIVE IN-APP PLAYBACK TEST */}
         <div className="space-y-2.5 rounded-xl bg-[#07110E]/80 border border-amber-200/15 p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label htmlFor="fut-yt-url" className="block text-xs font-semibold text-white">
-              Enlace del video (YouTube, Google Drive o MP4) *
+              Enlace del partido o resumen (YouTube, Embed HTTPS, .m3u8, Drive o MP4) *
             </label>
             <div className="flex items-center gap-2.5">
               {sourceInfo.youtubeId && (

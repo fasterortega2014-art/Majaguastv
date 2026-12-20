@@ -1282,10 +1282,6 @@ export function parseM3UPlaylistDetailed(
       };
       pendingMeta = null;
 
-      if (!includeAll && line.startsWith('http://')) {
-        skippedHttp += 1;
-        continue;
-      }
       if (!includeAll && meta.isGeoBlocked) {
         skippedGeo += 1;
         continue;

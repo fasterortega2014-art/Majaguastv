@@ -17,6 +17,7 @@ import type { Channel, PlanTier } from '../types/tv';
 import { PLAN_RANK } from '../types/tv';
 import { BRAND_LOGO_PATH, getChannelLlaneroScene } from '../lib/defaultChannels';
 import { isSocialLiveUrl } from '../lib/liveEmbeds';
+import { auth } from '../lib/firebase';
 import { SocialLiveStage } from './SocialLiveStage';
 import {
   QUALITY_PROFILES,
@@ -88,10 +89,29 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
     if (!video) return;
 
+    let cancelled = false;
+    let tokenRefreshTimer: number | null = null;
+    let currentIdToken = '';
+    let activeCanPlayHandler: (() => void) | null = null;
+    let activeErrorHandler: (() => void) | null = null;
+
     setStreamState('loading');
     setErrorReason('');
 
     const cleanup = () => {
+      cancelled = true;
+      if (tokenRefreshTimer !== null) {
+        window.clearInterval(tokenRefreshTimer);
+        tokenRefreshTimer = null;
+      }
+      if (activeCanPlayHandler) {
+        video.removeEventListener('canplay', activeCanPlayHandler);
+        activeCanPlayHandler = null;
+      }
+      if (activeErrorHandler) {
+        video.removeEventListener('error', activeErrorHandler);
+        activeErrorHandler = null;
+      }
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -101,31 +121,40 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       video.load();
     };
 
-    const url = channel.streamUrl;
-    const isHlsUrl = url.toLowerCase().includes('.m3u8');
+    const url = channel.streamUrl.trim();
+    const isHttpMixedContent =
+      url.toLowerCase().startsWith('http://') &&
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'https:';
+    const isHlsUrl = url.toLowerCase().includes('.m3u8') || isHttpMixedContent;
 
     const tryAutoplay = () => {
+      if (cancelled) return;
       video.volume = 1;
       video.muted = false;
       const playPromise = video.play();
       if (playPromise !== undefined) {
         playPromise
           .then(() => {
+            if (cancelled) return;
             setIsPlaying(true);
             setAutoplayMuted(false);
             setStreamState('playing');
           })
           .catch(() => {
+            if (cancelled) return;
             // Browser autoplay policy blocked unmuted autoplay -> start muted and unmute on first interaction
             video.muted = true;
             setAutoplayMuted(true);
             video
               .play()
               .then(() => {
+                if (cancelled) return;
                 setIsPlaying(true);
                 setStreamState('playing');
               })
               .catch(() => {
+                if (cancelled) return;
                 setIsPlaying(false);
                 setStreamState('playing');
               });
@@ -133,44 +162,98 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
     };
 
-    if (isHlsUrl && Hls.isSupported()) {
-      const hls = new Hls(buildOptimizedHlsConfig(qualityModeRef.current, 'live'));
+    const buildProxiedHlsUrl = (targetUrl: string) =>
+      `/api/hls-proxy?cid=${encodeURIComponent(channel.id)}&url=${encodeURIComponent(targetUrl)}`;
+
+    const startHlsPlayback = async (useProxy: boolean, allowProxyFallback: boolean) => {
+      if (cancelled) return;
+
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+
+      if (useProxy) {
+        try {
+          currentIdToken = (await auth.currentUser?.getIdToken()) || '';
+        } catch {
+          currentIdToken = '';
+        }
+        if (cancelled) return;
+        if (!currentIdToken) {
+          setStreamState('error');
+          setErrorReason('Inicia sesión nuevamente para reproducir esta señal protegida.');
+          return;
+        }
+        if (tokenRefreshTimer === null) {
+          tokenRefreshTimer = window.setInterval(() => {
+            void auth.currentUser
+              ?.getIdToken()
+              .then((fresh) => {
+                if (fresh) currentIdToken = fresh;
+              })
+              .catch(() => {});
+          }, 40 * 60_000);
+        }
+      }
+
+      const baseConfig = buildOptimizedHlsConfig(qualityModeRef.current, 'live');
+      const hls = new Hls({
+        ...baseConfig,
+        ...(useProxy
+          ? {
+              xhrSetup: (xhr: XMLHttpRequest, requestUrl: string) => {
+                if (requestUrl.includes('/api/hls-proxy') && currentIdToken) {
+                  xhr.setRequestHeader('Authorization', `Bearer ${currentIdToken}`);
+                }
+              },
+            }
+          : {}),
+      });
       hlsRef.current = hls;
-      hls.loadSource(url);
+
+      const sourceUrl = useProxy ? buildProxiedHlsUrl(url) : url;
+      hls.loadSource(sourceUrl);
       hls.attachMedia(video);
 
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (cancelled) return;
         applyQualityCapToHls(hls, qualityModeRef.current);
         tryAutoplay();
       });
 
       hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal) {
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-            setStreamState('error');
-            setErrorReason('Señal temporalmente inaccesible o restringida por origen.');
-          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-            hls.recoverMediaError();
-          } else {
-            setStreamState('error');
-            setErrorReason('No se pudo decodificar la señal de video.');
+        if (cancelled || !data.fatal) return;
+
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          // Automatic fallback to secure server-side HLS relay when direct HTTPS stream fails CORS/network
+          if (!useProxy && allowProxyFallback && auth.currentUser) {
+            void startHlsPlayback(true, false);
+            return;
           }
+          setStreamState('error');
+          setErrorReason('Señal temporalmente inaccesible o fuera de línea.');
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls.recoverMediaError();
+        } else {
+          setStreamState('error');
+          setErrorReason('No se pudo decodificar la señal de video.');
         }
       });
+    };
+
+    if (isHlsUrl && Hls.isSupported()) {
+      void startHlsPlayback(isHttpMixedContent, !isHttpMixedContent);
     } else {
       video.src = url;
-      const onCanPlay = () => tryAutoplay();
-      const onError = () => {
+      activeCanPlayHandler = () => tryAutoplay();
+      activeErrorHandler = () => {
+        if (cancelled) return;
         setStreamState('error');
         setErrorReason('No se pudo cargar la señal del canal.');
       };
-      video.addEventListener('canplay', onCanPlay, { once: true });
-      video.addEventListener('error', onError, { once: true });
-      return () => {
-        video.removeEventListener('canplay', onCanPlay);
-        video.removeEventListener('error', onError);
-        cleanup();
-      };
+      video.addEventListener('canplay', activeCanPlayHandler, { once: true });
+      video.addEventListener('error', activeErrorHandler, { once: true });
     }
 
     return cleanup;

@@ -12,6 +12,7 @@ import {
 } from './server/subtitleService.ts';
 import { handleGoogleDriveStream } from './server/gdriveService.ts';
 import { handleApkDownload } from './server/apkDownloadService.ts';
+import { handleHlsStreamProxy } from './server/hlsProxyService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,6 +32,11 @@ async function startServer() {
 
   app.get('/api/tiktok-stream', async (req, res) => {
     await handleTikTokStreamProxy(req, res);
+  });
+
+  // Authenticated, channel-bound HLS relay for HTTP IPTV channels & CORS-restricted streams
+  app.get('/api/hls-proxy', async (req, res) => {
+    await handleHlsStreamProxy(req, res);
   });
 
   // Spanish VOD subtitle proxy (SSRF-safe) & automatic Spanish translation

@@ -80,12 +80,35 @@ function buildYouTubeCinemaUrl(videoId: string, useNoCookie: boolean): string {
   return `${host}/embed/${encodeURIComponent(videoId)}?${params.toString()}`;
 }
 
+function isLiveFootballMatch(item: FootballHighlight): boolean {
+  return item.matchDate.trim().toUpperCase().startsWith('EN VIVO');
+}
+
+function isDirectMediaStreamUrl(rawUrl: string): boolean {
+  const clean = rawUrl.trim().toLowerCase().split('?')[0].split('#')[0];
+  return /\.(m3u8|mp4|webm|mov|m4v|ogg|ts)$/.test(clean);
+}
+
+function getSafeHttpsWebEmbedUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || isDirectMediaStreamUrl(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 function getSourceBadgeLabel(item: FootballHighlight): string {
+  if (isLiveFootballMatch(item)) return 'Señal en Vivo en App';
   if (isUploadedMediaUri(item.youtubeUrl)) return 'Video Directo HD';
   if (item.youtubeVideoId || extractYouTubeVideoId(item.youtubeUrl)) return 'YouTube en App';
   if (extractGoogleDriveFileId(item.youtubeUrl)) return 'Video Directo HD';
   const embed = resolveVodEmbedUrl(item.youtubeUrl);
   if (embed) return `${embed.providerLabel} en App`;
+  if (getSafeHttpsWebEmbedUrl(item.youtubeUrl)) return 'Reproductor en App';
   return 'Video HD';
 }
 
@@ -182,12 +205,18 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
     return resolveVodEmbedUrl(rawUrl);
   }, [isUploaded, ytVideoId, gdriveFileId, rawUrl]);
 
-  const playerKind: 'youtube' | 'gdrive_embed' | 'other_embed' | 'native' = useMemo(() => {
+  const genericWebEmbedUrl = useMemo(() => {
+    if (isUploaded || ytVideoId || gdriveFileId || thirdPartyEmbed) return null;
+    return getSafeHttpsWebEmbedUrl(rawUrl);
+  }, [isUploaded, ytVideoId, gdriveFileId, thirdPartyEmbed, rawUrl]);
+
+  const playerKind: 'youtube' | 'gdrive_embed' | 'other_embed' | 'web_embed' | 'native' = useMemo(() => {
     if (ytVideoId) return 'youtube';
     if (gdriveFileId && gdriveStage === 'embed') return 'gdrive_embed';
     if (thirdPartyEmbed) return 'other_embed';
+    if (genericWebEmbedUrl) return 'web_embed';
     return 'native';
-  }, [ytVideoId, gdriveFileId, gdriveStage, thirdPartyEmbed]);
+  }, [ytVideoId, gdriveFileId, gdriveStage, thirdPartyEmbed, genericWebEmbedUrl]);
 
   const nativeVideoUrl = useMemo(() => {
     if (playerKind !== 'native') return '';
@@ -548,6 +577,7 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
     setReloadKey((k) => k + 1);
   };
 
+  const isLiveMatch = isLiveFootballMatch(highlight);
   const hasMatchup = Boolean(highlight.homeTeam && highlight.awayTeam);
   const headlineText = hasMatchup
     ? `${highlight.homeTeam} ${highlight.score || 'vs'} ${highlight.awayTeam}`
@@ -558,7 +588,9 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
       ? buildYouTubeCinemaUrl(ytVideoId, useNoCookie)
       : playerKind === 'gdrive_embed' && gdriveFileId
         ? getGoogleDrivePreviewUrl(gdriveFileId)
-        : thirdPartyEmbed?.embedUrl || '';
+        : playerKind === 'web_embed' && genericWebEmbedUrl
+          ? genericWebEmbedUrl
+          : thirdPartyEmbed?.embedUrl || '';
 
   return (
     <div
@@ -582,6 +614,12 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
 
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
+              {isLiveMatch && (
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-red-400 shrink-0">
+                  <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                  EN VIVO
+                </span>
+              )}
               <p className="font-display text-sm sm:text-base font-bold text-white truncate leading-tight">
                 {headlineText}
               </p>
@@ -899,18 +937,20 @@ export const FootballHighlightsSection: React.FC<FootballHighlightsSectionProps>
 
   const filteredHighlights = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return highlights.filter((item) => {
-      const compOk =
-        selectedCompetition === 'Todos' || item.competition === selectedCompetition;
-      const queryOk =
-        !q ||
-        item.title.toLowerCase().includes(q) ||
-        item.homeTeam.toLowerCase().includes(q) ||
-        item.awayTeam.toLowerCase().includes(q) ||
-        item.competition.toLowerCase().includes(q) ||
-        item.notes.toLowerCase().includes(q);
-      return compOk && queryOk;
-    });
+    return highlights
+      .filter((item) => {
+        const compOk =
+          selectedCompetition === 'Todos' || item.competition === selectedCompetition;
+        const queryOk =
+          !q ||
+          item.title.toLowerCase().includes(q) ||
+          item.homeTeam.toLowerCase().includes(q) ||
+          item.awayTeam.toLowerCase().includes(q) ||
+          item.competition.toLowerCase().includes(q) ||
+          item.notes.toLowerCase().includes(q);
+        return compOk && queryOk;
+      })
+      .sort((a, b) => Number(isLiveFootballMatch(b)) - Number(isLiveFootballMatch(a)));
   }, [highlights, selectedCompetition, searchTerm]);
 
   const theaterHighlight = useMemo(
@@ -956,15 +996,15 @@ export const FootballHighlightsSection: React.FC<FootballHighlightsSectionProps>
             className="h-11 w-auto object-contain mx-auto"
           />
           <p className="text-xs font-semibold text-amber-300">
-            Zona Deportiva · Resúmenes y Goles en Video
+            Zona Deportiva · Partidos en Vivo y Resúmenes
           </p>
           <h1 className="font-display text-2xl md:text-3xl font-bold text-white text-balance">
-            Resúmenes de Fútbol
+            Fútbol en Vivo y Resúmenes
           </h1>
           <p className="text-sm text-slate-200 leading-relaxed">
-            Aquí aparecerán los resúmenes, goles y mejores jugadas de Liga FUTVE, Champions League,
-            LaLiga, Premier League, Copa Libertadores y los torneos locales para ver el video
-            completo directo en pantalla completa dentro de la app.
+            Aquí aparecerán los partidos en vivo, resúmenes y mejores jugadas de Liga FUTVE,
+            Champions League, LaLiga, Premier League, Copa Libertadores y torneos locales para
+            verlos directo en pantalla completa dentro de la app.
           </p>
           {isAdmin && onOpenAdminUpload && (
             <div className="pt-2">
@@ -975,7 +1015,7 @@ export const FootballHighlightsSection: React.FC<FootballHighlightsSectionProps>
                 className="tv-focus h-11 px-5 rounded-xl bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:from-[#79D120] hover:to-[#95F238] text-[#061104] text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer shadow-lg"
               >
                 <Plus className="w-4 h-4" />
-                Publicar primer resumen
+                Publicar partido o resumen
               </button>
             </div>
           )}
@@ -1006,10 +1046,10 @@ export const FootballHighlightsSection: React.FC<FootballHighlightsSectionProps>
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold text-amber-300">
-            Goles y mejores jugadas · Video completo en pantalla completa
+            Partidos en vivo y resúmenes · Reproducción directa en pantalla completa
           </p>
           <h1 className="font-display text-2xl md:text-3xl font-bold text-white mt-0.5 text-balance">
-            Resúmenes de Fútbol{' '}
+            Fútbol en Vivo y Resúmenes{' '}
             <span className="font-mono tabular-nums text-base font-semibold text-slate-400">
               ({filteredHighlights.length})
             </span>
@@ -1030,7 +1070,7 @@ export const FootballHighlightsSection: React.FC<FootballHighlightsSectionProps>
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
-                aria-label="Limpiar búsqueda de resúmenes"
+                aria-label="Limpiar búsqueda de partidos"
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1045,7 +1085,7 @@ export const FootballHighlightsSection: React.FC<FootballHighlightsSectionProps>
               className="tv-focus h-10 px-4 rounded-xl bg-[#6BBF1A]/18 hover:bg-[#6BBF1A]/28 border border-[#85E62E]/40 text-[#B7F86E] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              Subir Resumen
+              Subir Partido / Resumen
             </button>
           )}
         </div>
@@ -1057,11 +1097,17 @@ export const FootballHighlightsSection: React.FC<FootballHighlightsSectionProps>
           <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
             <div className="lg:col-span-6 p-5 sm:p-7 flex flex-col justify-center space-y-3.5">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                {isLiveFootballMatch(featuredHighlight) && (
+                  <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-red-400">
+                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                    EN VIVO
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#85E62E]">
                   <Trophy className="w-3.5 h-3.5 shrink-0" />
                   {featuredHighlight.competition}
                 </span>
-                {featuredHighlight.matchDate && (
+                {featuredHighlight.matchDate && !isLiveFootballMatch(featuredHighlight) && (
                   <>
                     <span aria-hidden="true" className="text-slate-600">
                       ·
@@ -1120,7 +1166,11 @@ export const FootballHighlightsSection: React.FC<FootballHighlightsSectionProps>
                   className="tv-focus inline-flex items-center gap-2 h-11 px-5 rounded-xl bg-gradient-to-r from-[#6BBF1A] to-[#84DF2C] hover:brightness-110 text-[#051004] text-sm font-bold shadow-[0_12px_32px_rgba(107,191,26,0.3)] cursor-pointer whitespace-nowrap"
                 >
                   <Play className="w-4 h-4 fill-current shrink-0" />
-                  <span>Ver Resumen Completo</span>
+                  <span>
+                    {isLiveFootballMatch(featuredHighlight)
+                      ? 'Ver Partido en Vivo'
+                      : 'Ver Resumen Completo'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -1216,6 +1266,14 @@ export const FootballHighlightsSection: React.FC<FootballHighlightsSectionProps>
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/95 via-black/25 to-black/15" />
 
+                  {/* Top-left EN VIVO indicator when match is live */}
+                  {isLiveFootballMatch(item) && (
+                    <div className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-red-600/95 text-[10px] font-bold uppercase tracking-wider text-white shadow">
+                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                      EN VIVO
+                    </div>
+                  )}
+
                   {/* Centered Play Trigger */}
                   <div className="absolute inset-0 flex items-center justify-center">
                     <span className="w-12 h-12 rounded-full bg-[#7EE32A] text-[#051004] flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.65)] opacity-90 group-hover:opacity-100 group-hover:scale-105 transition-all duration-200">
@@ -1252,10 +1310,16 @@ export const FootballHighlightsSection: React.FC<FootballHighlightsSectionProps>
                   </div>
 
                   <div className="pt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                    <span className="truncate font-mono tabular-nums">
+                    <span
+                      className={`truncate font-mono tabular-nums ${
+                        isLiveFootballMatch(item) ? 'text-red-400 font-bold' : ''
+                      }`}
+                    >
                       {item.matchDate || 'Resumen HD'}
                     </span>
-                    <span className="text-[#85E62E] font-semibold shrink-0">Ver video</span>
+                    <span className="text-[#85E62E] font-semibold shrink-0">
+                      {isLiveFootballMatch(item) ? 'Ver en vivo' : 'Ver video'}
+                    </span>
                   </div>
                 </div>
               </button>

@@ -128,12 +128,13 @@ interface AdminPanelProps {
 export type AdminTab =
   | 'subscribers'
   | 'channels'
-  | 'company'
-  | 'events'
   | 'football'
   | 'movies'
+  | 'company'
+  | 'events'
   | 'radios'
-  | 'broadcasts';
+  | 'broadcasts'
+  | 'settings';
 
 const ARTWORK_PRESETS = [
   { label: 'Horizonte del Llano (Predeterminado)', value: '' },
@@ -1091,13 +1092,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const activeMoviesCount = movies.filter((m) => m.isActive).length;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       {/* Header & Primary Action */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold text-amber-300">Consola ISP · Majaguas.net16 C.A</p>
           <h1 className="font-display text-2xl md:text-3xl font-bold text-white mt-1">
-            Administración de Clientes, Canales y Películas
+            Administración de Clientes, Canales, Fútbol y Películas
           </h1>
         </div>
         <div className="flex items-center gap-3 shrink-0">
@@ -1227,269 +1228,148 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       </div>
 
       {/* Flat Single-Elevation KPI Strip (Tabular Numerals) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-4">
           <p className="text-xs text-slate-300/80">Solicitudes pendientes</p>
           <p
-            className={`font-mono tabular-nums text-2xl font-semibold mt-2 ${
+            className={`font-mono tabular-nums text-2xl font-semibold mt-1.5 ${
               pendingSubscribersCount > 0 ? 'text-amber-300' : 'text-white'
             }`}
           >
             {pendingSubscribersCount}
           </p>
         </div>
-        <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-5">
+        <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-4">
           <p className="text-xs text-slate-300/80">Clientes activos</p>
-          <p className="font-mono tabular-nums text-2xl font-semibold text-[#85E62E] mt-2">
+          <p className="font-mono tabular-nums text-2xl font-semibold text-[#85E62E] mt-1.5">
             {activeSubscribersCount}
           </p>
         </div>
-        <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-5">
+        <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-4">
           <p className="text-xs text-slate-300/80">Canales al aire</p>
-          <p className="font-mono tabular-nums text-2xl font-semibold text-white mt-2">
+          <p className="font-mono tabular-nums text-2xl font-semibold text-white mt-1.5">
             {activeChannelsCount}
           </p>
         </div>
-        <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-5">
+        <div className="rounded-xl bg-[#0D1B16]/85 backdrop-blur-md border border-amber-200/15 p-4">
           <p className="text-xs text-slate-300/80">Total clientes registrados</p>
-          <p className="font-mono tabular-nums text-2xl font-semibold text-white mt-2">
+          <p className="font-mono tabular-nums text-2xl font-semibold text-white mt-1.5">
             {subscribers.length}
           </p>
         </div>
       </div>
 
-      {/* Global Christmas Mode Control Bar (Syncs live to all Smart TVs & Login screens) */}
-      <div
-        className={`rounded-xl border p-4 sm:p-5 transition-colors ${
-          seasonal.christmasEnabled
-            ? 'bg-[#102019]/92 border-amber-300/35'
-            : 'bg-[#0D1B16]/85 border-amber-200/15'
-        }`}
-      >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3 min-w-0">
-            <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
-                seasonal.christmasEnabled
-                  ? 'bg-amber-400/18 border-amber-300/40 text-amber-300'
-                  : 'bg-white/6 border-white/10 text-slate-400'
-              }`}
-            >
-              <Snowflake className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                <h2 className="font-display text-sm sm:text-base font-bold text-white">
-                  Modo Navidad Global
-                </h2>
-                <span
-                  className={`text-xs font-semibold ${
-                    seasonal.christmasEnabled ? 'text-amber-300' : 'text-slate-400'
-                  }`}
-                >
-                  {seasonal.christmasEnabled
-                    ? '· Activo en todos los televisores'
-                    : '· Desactivado (Estilo Clásico)'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-300/85 mt-0.5">
-                Controla a la vez el gorro en el logo, nieve sutil en Inicio y Login, guirnalda superior,
-                saludo de bienvenida y fila de Gaitas y Parrandas en todos tus clientes.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={savingSeasonal}
-            onClick={() => void handleToggleGlobalChristmas()}
-            className={`tv-focus h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 transition-colors ${
-              seasonal.christmasEnabled
-                ? 'bg-amber-400 hover:bg-amber-300 text-[#091105]'
-                : 'bg-[#6BBF1A] hover:bg-[#7ED725] text-[#061104]'
-            }`}
-          >
-            <Snowflake className="w-4 h-4" />
-            {savingSeasonal
-              ? 'Actualizando...'
-              : seasonal.christmasEnabled
-                ? 'Apagar Modo Navidad'
-                : 'Activar Modo Navidad'}
-          </button>
-        </div>
-
-        {seasonal.christmasEnabled && (
-          <form
-            onSubmit={handleSaveChristmasGreeting}
-            className="mt-3.5 pt-3.5 border-t border-amber-200/15 flex flex-col sm:flex-row sm:items-center gap-2.5"
-          >
-            <label
-              htmlFor="admin-christmas-greeting"
-              className="text-xs font-medium text-amber-200/90 whitespace-nowrap shrink-0"
-            >
-              Saludo de bienvenida:
-            </label>
-            <input
-              id="admin-christmas-greeting"
-              type="text"
-              maxLength={120}
-              value={greetingDraft}
-              onChange={(e) => setGreetingDraft(e.target.value)}
-              placeholder={DEFAULT_CHRISTMAS_GREETING}
-              className="tv-focus flex-1 h-9 px-3 rounded-lg bg-[#07110E]/85 border border-amber-200/20 text-xs sm:text-sm text-white placeholder:text-slate-500"
-            />
-            <button
-              type="submit"
-              disabled={savingSeasonal}
-              className="tv-focus h-9 px-3.5 rounded-lg bg-white/10 hover:bg-white/18 border border-amber-200/25 text-xs font-semibold text-amber-100 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-            >
-              <Save className="w-3.5 h-3.5" />
-              Guardar saludo
-            </button>
-          </form>
-        )}
-      </div>
-
-      {/* Smart TV Downloader Code & Direct APK Distribution Control Bar */}
-      <div className="rounded-xl bg-[#0D1B16]/85 border border-[#6BBF1A]/30 p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#6BBF1A]/15 border border-[#6BBF1A]/40 text-[#85E62E] flex items-center justify-center shrink-0">
-              <Download className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                <h2 className="font-display text-sm sm:text-base font-bold text-white">
-                  Código Downloader y APK para Smart TV
-                </h2>
-                <span className="font-mono tabular-nums text-xs font-semibold text-[#85E62E]">
-                  {tvDist.downloaderCode
-                    ? `· Código activo: ${tvDist.downloaderCode}`
-                    : '· Enlace directo: majaguastv.vercel.app/apk'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-300/85 mt-0.5 leading-relaxed">
-                1) Pega abajo el enlace directo de tu APK (GitHub Releases o Google Drive). 2) Abre{' '}
-                <span className="font-mono text-amber-200">go.aftvnews.com</span>, pega{' '}
-                <span className="font-mono text-[#85E62E]">https://majaguastv.vercel.app/apk</span> para
-                obtener tu código numérico oficial y guárdalo aquí.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => void handleCopyShortApkUrl()}
-              className="tv-focus h-9 px-3 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              {copiedShortApk ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-[#85E62E]" />
-                  Enlace /apk copiado
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 text-[#85E62E]" />
-                  Copiar enlace /apk
-                </>
-              )}
-            </button>
-            <a
-              href={AFTVNEWS_SHORTENER_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="tv-focus h-9 px-3 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-xs font-semibold text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Generar código en AFTVnews
-            </a>
-            <button
-              type="button"
-              onClick={() => setShowDownloaderPreview(true)}
-              className="tv-focus h-9 px-3 rounded-lg bg-[#6BBF1A]/18 hover:bg-[#6BBF1A]/28 border border-[#6BBF1A]/45 text-xs font-semibold text-[#85E62E] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <Tv className="w-3.5 h-3.5" />
-              Ver guía / WhatsApp
-            </button>
-          </div>
-        </div>
-
-        <form
-          onSubmit={handleSaveTvDistribution}
-          className="pt-3.5 border-t border-white/10 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+      {/* Segmented Navigation Tabs (Always Visible Above the Fold) */}
+      <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-[#0D1B16]/90 backdrop-blur-md border border-amber-200/18 rounded-xl w-full">
+        <button
+          type="button"
+          onClick={() => setActiveTab('subscribers')}
+          className={`tv-focus px-3.5 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'subscribers'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-200 hover:bg-white/8 hover:text-white'
+          }`}
         >
-          <div className="md:col-span-3 space-y-1">
-            <label htmlFor="admin-downloader-code" className="block text-xs font-medium text-slate-200">
-              Código Downloader (números)
-            </label>
-            <input
-              id="admin-downloader-code"
-              type="text"
-              inputMode="numeric"
-              maxLength={12}
-              value={downloaderCodeDraft}
-              onChange={(e) => setDownloaderCodeDraft(e.target.value.replace(/\D/g, '').slice(0, 12))}
-              placeholder="Ej. 482910"
-              className="tv-focus w-full h-9 px-3 rounded-lg bg-[#07110E]/85 border border-amber-200/20 font-mono tabular-nums text-sm font-semibold text-[#85E62E] placeholder:text-slate-500"
-            />
-          </div>
-
-          <div className="md:col-span-5 space-y-1">
-            <label htmlFor="admin-apk-url" className="block text-xs font-medium text-slate-200">
-              Enlace directo del archivo .apk (GitHub Release o Google Drive)
-            </label>
-            <input
-              id="admin-apk-url"
-              type="url"
-              maxLength={512}
-              value={apkUrlDraft}
-              onChange={(e) => setApkUrlDraft(e.target.value)}
-              placeholder="Ej. https://github.com/usuario/repo/releases/download/latest/majaguas-net16-tv.apk"
-              className={`tv-focus w-full h-9 px-3 rounded-lg bg-[#07110E]/85 border text-xs sm:text-sm text-white placeholder:text-slate-500 ${
-                isSelfLoopApkUrl(apkUrlDraft) ? 'border-amber-400' : 'border-amber-200/20'
-              }`}
-            />
-            {isSelfLoopApkUrl(apkUrlDraft) && (
-              <p className="text-[11px] text-amber-300 leading-snug">
-                No pegues majaguastv.vercel.app/apk aquí: pega el enlace de tu archivo .apk en Google Drive
-                o GitHub Releases (o bórralo para detección automática).
-              </p>
-            )}
-          </div>
-
-          <div className="md:col-span-2 space-y-1">
-            <label htmlFor="admin-apk-version" className="block text-xs font-medium text-slate-200">
-              Versión APK
-            </label>
-            <input
-              id="admin-apk-version"
-              type="text"
-              maxLength={24}
-              value={apkVersionDraft}
-              onChange={(e) => setApkVersionDraft(e.target.value)}
-              placeholder={DEFAULT_APK_VERSION}
-              className="tv-focus w-full h-9 px-3 rounded-lg bg-[#07110E]/85 border border-amber-200/20 font-mono tabular-nums text-xs sm:text-sm text-white placeholder:text-slate-500"
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <button
-              type="submit"
-              disabled={savingTvDist}
-              className="tv-focus w-full h-9 px-3.5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
-            >
-              <Save className="w-3.5 h-3.5" />
-              {savingTvDist ? 'Guardando...' : 'Guardar'}
-            </button>
-          </div>
-        </form>
+          <Users className="w-4 h-4 shrink-0" />
+          Clientes ISP
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('channels')}
+          className={`tv-focus px-3.5 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'channels'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-200 hover:bg-white/8 hover:text-white'
+          }`}
+        >
+          <Tv className="w-4 h-4 shrink-0" />
+          Canales IPTV
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('football')}
+          className={`tv-focus px-3.5 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'football'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-200 hover:bg-white/8 hover:text-white'
+          }`}
+        >
+          <Trophy className="w-4 h-4 shrink-0" />
+          Resúmenes Fútbol
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('movies')}
+          className={`tv-focus px-3.5 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'movies'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-200 hover:bg-white/8 hover:text-white'
+          }`}
+        >
+          <Film className="w-4 h-4 shrink-0" />
+          Películas VOD
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('company')}
+          className={`tv-focus px-3.5 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'company'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-200 hover:bg-white/8 hover:text-white'
+          }`}
+        >
+          <Building2 className="w-4 h-4 shrink-0" />
+          Canal 16 Empresa
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('events')}
+          className={`tv-focus px-3.5 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'events'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-200 hover:bg-white/8 hover:text-white'
+          }`}
+        >
+          <Video className="w-4 h-4 shrink-0" />
+          Eventos en Vivo
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('radios')}
+          className={`tv-focus px-3.5 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'radios'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-200 hover:bg-white/8 hover:text-white'
+          }`}
+        >
+          <Radio className="w-4 h-4 shrink-0" />
+          Radio FM
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('broadcasts')}
+          className={`tv-focus px-3.5 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'broadcasts'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-200 hover:bg-white/8 hover:text-white'
+          }`}
+        >
+          <Megaphone className="w-4 h-4 shrink-0" />
+          Avisos y Publicidad
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('settings')}
+          className={`tv-focus px-3.5 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'settings'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-amber-200 hover:bg-white/8 hover:text-white'
+          }`}
+        >
+          <Download className="w-4 h-4 shrink-0" />
+          Navidad y APK
+        </button>
       </div>
-
-      <DownloaderInstallModal
-        open={showDownloaderPreview}
-        onClose={() => setShowDownloaderPreview(false)}
-      />
 
       {/* Feedback Banner */}
       {banner && (
@@ -1522,105 +1402,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       )}
 
-      {/* Segmented Navigation Tabs */}
-      <div className="flex items-center gap-1 p-1 bg-[#0D1B16]/88 backdrop-blur-md border border-amber-200/15 rounded-xl w-fit overflow-x-auto max-w-full">
-        <button
-          type="button"
-          onClick={() => setActiveTab('subscribers')}
-          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'subscribers'
-              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
-              : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          Clientes ISP
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('channels')}
-          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'channels'
-              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
-              : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          <Tv className="w-4 h-4" />
-          Canales IPTV
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('company')}
-          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'company'
-              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
-              : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          <Building2 className="w-4 h-4" />
-          Canal 16 Empresa
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('events')}
-          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'events'
-              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
-              : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          <Video className="w-4 h-4" />
-          Eventos en Vivo
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('football')}
-          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'football'
-              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
-              : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          <Trophy className="w-4 h-4" />
-          Resúmenes Fútbol
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('movies')}
-          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'movies'
-              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
-              : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          <Film className="w-4 h-4" />
-          Películas VOD
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('radios')}
-          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'radios'
-              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
-              : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          <Radio className="w-4 h-4" />
-          Radio FM
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('broadcasts')}
-          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'broadcasts'
-              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
-              : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          <Megaphone className="w-4 h-4" />
-          Avisos y Publicidad
-        </button>
-      </div>
+      <DownloaderInstallModal
+        open={showDownloaderPreview}
+        onClose={() => setShowDownloaderPreview(false)}
+      />
 
       {/* TAB 1: SUBSCRIBERS */}
       {activeTab === 'subscribers' && (
@@ -2146,6 +1931,247 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         <FootballAdminTab highlights={footballHighlights} onBanner={setBanner} />
       )}
 
+      {/* TAB 4F: GLOBAL CHRISTMAS MODE & SMART TV DOWNLOADER APK SETTINGS */}
+      {activeTab === 'settings' && (
+        <section className="space-y-5">
+          {/* Global Christmas Mode Control Bar */}
+          <div
+            className={`rounded-xl border p-4 sm:p-5 transition-colors ${
+              seasonal.christmasEnabled
+                ? 'bg-[#102019]/92 border-amber-300/35'
+                : 'bg-[#0D1B16]/85 border-amber-200/15'
+            }`}
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3 min-w-0">
+                <div
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                    seasonal.christmasEnabled
+                      ? 'bg-amber-400/18 border-amber-300/40 text-amber-300'
+                      : 'bg-white/6 border-white/10 text-slate-400'
+                  }`}
+                >
+                  <Snowflake className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                    <h2 className="font-display text-sm sm:text-base font-bold text-white">
+                      Modo Navidad Global
+                    </h2>
+                    <span
+                      className={`text-xs font-semibold ${
+                        seasonal.christmasEnabled ? 'text-amber-300' : 'text-slate-400'
+                      }`}
+                    >
+                      {seasonal.christmasEnabled
+                        ? '· Activo en todos los televisores'
+                        : '· Desactivado (Estilo Clásico)'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300/85 mt-0.5">
+                    Controla a la vez el gorro en el logo, nieve sutil en Inicio y Login, guirnalda
+                    superior, saludo de bienvenida y fila de Gaitas y Parrandas en todos tus clientes.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={savingSeasonal}
+                onClick={() => void handleToggleGlobalChristmas()}
+                className={`tv-focus h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 transition-colors ${
+                  seasonal.christmasEnabled
+                    ? 'bg-amber-400 hover:bg-amber-300 text-[#091105]'
+                    : 'bg-[#6BBF1A] hover:bg-[#7ED725] text-[#061104]'
+                }`}
+              >
+                <Snowflake className="w-4 h-4" />
+                {savingSeasonal
+                  ? 'Actualizando...'
+                  : seasonal.christmasEnabled
+                    ? 'Apagar Modo Navidad'
+                    : 'Activar Modo Navidad'}
+              </button>
+            </div>
+
+            {seasonal.christmasEnabled && (
+              <form
+                onSubmit={handleSaveChristmasGreeting}
+                className="mt-3.5 pt-3.5 border-t border-amber-200/15 flex flex-col sm:flex-row sm:items-center gap-2.5"
+              >
+                <label
+                  htmlFor="admin-christmas-greeting"
+                  className="text-xs font-medium text-amber-200/90 whitespace-nowrap shrink-0"
+                >
+                  Saludo de bienvenida:
+                </label>
+                <input
+                  id="admin-christmas-greeting"
+                  type="text"
+                  maxLength={120}
+                  value={greetingDraft}
+                  onChange={(e) => setGreetingDraft(e.target.value)}
+                  placeholder={DEFAULT_CHRISTMAS_GREETING}
+                  className="tv-focus flex-1 h-9 px-3 rounded-lg bg-[#07110E]/85 border border-amber-200/20 text-xs sm:text-sm text-white placeholder:text-slate-500"
+                />
+                <button
+                  type="submit"
+                  disabled={savingSeasonal}
+                  className="tv-focus h-9 px-3.5 rounded-lg bg-white/10 hover:bg-white/18 border border-amber-200/25 text-xs font-semibold text-amber-100 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Guardar saludo
+                </button>
+              </form>
+            )}
+          </div>
+
+          {/* Smart TV Downloader Code & Direct APK Distribution Control Bar */}
+          <div className="rounded-xl bg-[#0D1B16]/85 border border-[#6BBF1A]/30 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#6BBF1A]/15 border border-[#6BBF1A]/40 text-[#85E62E] flex items-center justify-center shrink-0">
+                  <Download className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                    <h2 className="font-display text-sm sm:text-base font-bold text-white">
+                      Código Downloader y APK para Smart TV
+                    </h2>
+                    <span className="font-mono tabular-nums text-xs font-semibold text-[#85E62E]">
+                      {tvDist.downloaderCode
+                        ? `· Código activo: ${tvDist.downloaderCode}`
+                        : '· Enlace directo: majaguastv.vercel.app/apk'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300/85 mt-0.5 leading-relaxed">
+                    1) Pega abajo el enlace directo de tu APK (GitHub Releases o Google Drive). 2) Abre{' '}
+                    <span className="font-mono text-amber-200">go.aftvnews.com</span>, pega{' '}
+                    <span className="font-mono text-[#85E62E]">https://majaguastv.vercel.app/apk</span>{' '}
+                    para obtener tu código numérico oficial y guárdalo aquí.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyShortApkUrl()}
+                  className="tv-focus h-9 px-3 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  {copiedShortApk ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-[#85E62E]" />
+                      Enlace /apk copiado
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 text-[#85E62E]" />
+                      Copiar enlace /apk
+                    </>
+                  )}
+                </button>
+                <a
+                  href={AFTVNEWS_SHORTENER_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="tv-focus h-9 px-3 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-xs font-semibold text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Generar código en AFTVnews
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setShowDownloaderPreview(true)}
+                  className="tv-focus h-9 px-3 rounded-lg bg-[#6BBF1A]/18 hover:bg-[#6BBF1A]/28 border border-[#6BBF1A]/45 text-xs font-semibold text-[#85E62E] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <Tv className="w-3.5 h-3.5" />
+                  Ver guía / WhatsApp
+                </button>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleSaveTvDistribution}
+              className="pt-3.5 border-t border-white/10 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+            >
+              <div className="md:col-span-3 space-y-1">
+                <label
+                  htmlFor="admin-downloader-code"
+                  className="block text-xs font-medium text-slate-200"
+                >
+                  Código Downloader (números)
+                </label>
+                <input
+                  id="admin-downloader-code"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={downloaderCodeDraft}
+                  onChange={(e) =>
+                    setDownloaderCodeDraft(e.target.value.replace(/\D/g, '').slice(0, 12))
+                  }
+                  placeholder="Ej. 482910"
+                  className="tv-focus w-full h-9 px-3 rounded-lg bg-[#07110E]/85 border border-amber-200/20 font-mono tabular-nums text-sm font-semibold text-[#85E62E] placeholder:text-slate-500"
+                />
+              </div>
+
+              <div className="md:col-span-5 space-y-1">
+                <label htmlFor="admin-apk-url" className="block text-xs font-medium text-slate-200">
+                  Enlace directo del archivo .apk (GitHub Release o Google Drive)
+                </label>
+                <input
+                  id="admin-apk-url"
+                  type="url"
+                  maxLength={512}
+                  value={apkUrlDraft}
+                  onChange={(e) => setApkUrlDraft(e.target.value)}
+                  placeholder="Ej. https://github.com/usuario/repo/releases/download/latest/majaguas-net16-tv.apk"
+                  className={`tv-focus w-full h-9 px-3 rounded-lg bg-[#07110E]/85 border text-xs sm:text-sm text-white placeholder:text-slate-500 ${
+                    isSelfLoopApkUrl(apkUrlDraft) ? 'border-amber-400' : 'border-amber-200/20'
+                  }`}
+                />
+                {isSelfLoopApkUrl(apkUrlDraft) && (
+                  <p className="text-[11px] text-amber-300 leading-snug">
+                    No pegues majaguastv.vercel.app/apk aquí: pega el enlace de tu archivo .apk en
+                    Google Drive o GitHub Releases (o bórralo para detección automática).
+                  </p>
+                )}
+              </div>
+
+              <div className="md:col-span-2 space-y-1">
+                <label
+                  htmlFor="admin-apk-version"
+                  className="block text-xs font-medium text-slate-200"
+                >
+                  Versión APK
+                </label>
+                <input
+                  id="admin-apk-version"
+                  type="text"
+                  maxLength={24}
+                  value={apkVersionDraft}
+                  onChange={(e) => setApkVersionDraft(e.target.value)}
+                  placeholder={DEFAULT_APK_VERSION}
+                  className="tv-focus w-full h-9 px-3 rounded-lg bg-[#07110E]/85 border border-amber-200/20 font-mono tabular-nums text-xs sm:text-sm text-white placeholder:text-slate-500"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <button
+                  type="submit"
+                  disabled={savingTvDist}
+                  className="tv-focus w-full h-9 px-3.5 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {savingTvDist ? 'Guardando...' : 'Guardar'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
+      )}
+
       {/* MODAL: CREATE / EDIT SUBSCRIBER */}
       {subModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
@@ -2338,10 +2364,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </label>
                 <input
                   required
-                  type="url"
+                  type="text"
                   value={chStreamUrl}
                   onChange={(e) => setChStreamUrl(e.target.value)}
-                  placeholder="https://youtube.com/live/... o https://servidor/canal/index.m3u8"
+                  placeholder="http://45.186.254.75:8000/play/.../index.m3u8 o https://servidor/canal/index.m3u8"
                   className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
                 />
               </div>

@@ -23,6 +23,9 @@ import {
 } from './firebase';
 import {
   SCHEMA_LIMITS,
+  CHANNEL_CATEGORIES,
+  VIDEO_QUALITIES,
+  PLAN_TIERS,
   BROADCAST_LIMITS,
   RADIO_LIMITS,
   EVENT_LIMITS,
@@ -226,8 +229,8 @@ export function subscribeChannels(
 ): Unsubscribe {
   const path = 'channels';
   const q = isAdminView
-    ? query(collection(db, path), limit(100))
-    : query(collection(db, path), where('isActive', '==', true), limit(100));
+    ? query(collection(db, path), limit(500))
+    : query(collection(db, path), where('isActive', '==', true), limit(500));
 
   return onSnapshot(
     q,
@@ -279,36 +282,83 @@ export interface ChannelInput {
 
 function normalizeChannelPayload(input: ChannelInput) {
   const safeNumber = Math.max(1, Math.min(9999, Math.floor(Number(input.number) || 1)));
-  const safeName = input.name.trim().slice(0, SCHEMA_LIMITS.CHANNEL_NAME_MAX) || `Canal ${safeNumber}`;
-  const safeStream = input.streamUrl.trim().slice(0, SCHEMA_LIMITS.STREAM_URL_MAX);
-  if (!SCHEMA_LIMITS.STREAM_URL_REGEX.test(safeStream)) {
+  const safeName =
+    input.name
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
+      .slice(0, SCHEMA_LIMITS.CHANNEL_NAME_MAX) || `Canal ${safeNumber}`;
+  let rawStream = input.streamUrl
+    .replace(/[\r\n]+/g, '')
+    .trim();
+  if (rawStream && !/^https?:\/\//i.test(rawStream) && /^[a-zA-Z0-9.-]+(:\d+)?\/.+/.test(rawStream)) {
+    rawStream = `http://${rawStream}`;
+  }
+  const safeStream = rawStream.slice(0, SCHEMA_LIMITS.STREAM_URL_MAX);
+  if (safeStream.length < 8 || !SCHEMA_LIMITS.STREAM_URL_REGEX.test(safeStream)) {
     throw new Error('La URL del stream debe comenzar con http:// o https://');
   }
-  const rawArt = input.artworkUrl.trim().slice(0, SCHEMA_LIMITS.ARTWORK_URL_MAX);
+  const rawArt = input.artworkUrl
+    .replace(/[\r\n]+/g, '')
+    .trim()
+    .slice(0, SCHEMA_LIMITS.ARTWORK_URL_MAX);
   const safeArtwork = rawArt === '' || /^(\/|https?:\/\/).+/.test(rawArt) ? rawArt : '';
+
+  const safeCategory: ChannelCategory = CHANNEL_CATEGORIES.includes(input.category)
+    ? input.category
+    : 'Entretenimiento';
+  const safeQuality: VideoQuality = VIDEO_QUALITIES.includes(input.quality)
+    ? input.quality
+    : 'HD';
+  const safeMinPlan: PlanTier = PLAN_TIERS.includes(input.minPlan)
+    ? input.minPlan
+    : 'Basico';
 
   return {
     number: safeNumber,
     name: safeName,
-    category: input.category,
+    category: safeCategory,
     streamUrl: safeStream,
-    quality: input.quality,
+    quality: safeQuality,
     artworkUrl: safeArtwork,
     currentProgram:
-      input.currentProgram.trim().slice(0, SCHEMA_LIMITS.PROGRAM_MAX) || 'Transmisión en Vivo',
-    nextProgram: input.nextProgram.trim().slice(0, SCHEMA_LIMITS.PROGRAM_MAX),
-    programSchedule: input.programSchedule.trim().slice(0, SCHEMA_LIMITS.SCHEDULE_MAX) || 'En Vivo',
-    minPlan: input.minPlan,
+      input.currentProgram
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, SCHEMA_LIMITS.PROGRAM_MAX) || 'Transmisión en Vivo',
+    nextProgram: input.nextProgram
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
+      .slice(0, SCHEMA_LIMITS.PROGRAM_MAX),
+    programSchedule:
+      input.programSchedule
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, SCHEMA_LIMITS.SCHEDULE_MAX) || 'En Vivo',
+    minPlan: safeMinPlan,
     isActive: Boolean(input.isActive),
   };
 }
 
 export async function createChannel(input: ChannelInput, customId?: string): Promise<string> {
-  const id = sanitizeId(customId || `ch_${input.number}_${input.name}`);
+  const id = sanitizeId(
+    customId ||
+      `ch_${input.number}_${input.name.slice(0, 32)}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`
+  );
   const path = `channels/${id}`;
   const payload = normalizeChannelPayload(input);
+  const ref = doc(db, 'channels', id);
   try {
-    await setDoc(doc(db, 'channels', id), {
+    if (customId) {
+      const existingSnap = await getDoc(ref);
+      if (existingSnap.exists()) {
+        await updateDoc(ref, {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+        return id;
+      }
+    }
+    await setDoc(ref, {
       ...payload,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -452,11 +502,25 @@ export function subscribeMovies(
 }
 
 export async function createMovie(input: MovieInput, customId?: string): Promise<string> {
-  const id = sanitizeId(customId || `mov_${input.title}_${Date.now().toString(36)}`);
+  const id = sanitizeId(
+    customId ||
+      `mov_${input.title.slice(0, 32)}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`
+  );
   const path = `movies/${id}`;
   const payload = normalizeMoviePayload(input);
+  const ref = doc(db, 'movies', id);
   try {
-    await setDoc(doc(db, 'movies', id), {
+    if (customId) {
+      const existingSnap = await getDoc(ref);
+      if (existingSnap.exists()) {
+        await updateDoc(ref, {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+        return id;
+      }
+    }
+    await setDoc(ref, {
       ...payload,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1097,8 +1161,19 @@ export async function createRadioStation(input: RadioStationInput, customId?: st
   );
   const path = `radios/${id}`;
   const payload = normalizeRadioPayload(input);
+  const ref = doc(db, 'radios', id);
   try {
-    await setDoc(doc(db, 'radios', id), {
+    if (customId) {
+      const existingSnap = await getDoc(ref);
+      if (existingSnap.exists()) {
+        await updateDoc(ref, {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+        return id;
+      }
+    }
+    await setDoc(ref, {
       ...payload,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
