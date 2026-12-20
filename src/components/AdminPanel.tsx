@@ -101,6 +101,7 @@ import {
   AFTVNEWS_SHORTENER_URL,
   DEFAULT_APK_VERSION,
   getShortApkFullUrl,
+  isSelfLoopApkUrl,
   saveTvDistributionSettings,
   useTvDistributionSettings,
 } from '../lib/tvDistribution';
@@ -1430,7 +1431,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           <div className="md:col-span-5 space-y-1">
             <label htmlFor="admin-apk-url" className="block text-xs font-medium text-slate-200">
-              Enlace directo del APK (GitHub Release / Drive)
+              Enlace directo del archivo .apk (GitHub Release o Google Drive)
             </label>
             <input
               id="admin-apk-url"
@@ -1438,9 +1439,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               maxLength={512}
               value={apkUrlDraft}
               onChange={(e) => setApkUrlDraft(e.target.value)}
-              placeholder="https://github.com/usuario/repo/releases/download/latest/majaguas-net16-tv.apk"
-              className="tv-focus w-full h-9 px-3 rounded-lg bg-[#07110E]/85 border border-amber-200/20 text-xs sm:text-sm text-white placeholder:text-slate-500"
+              placeholder="Ej. https://github.com/usuario/repo/releases/download/latest/majaguas-net16-tv.apk"
+              className={`tv-focus w-full h-9 px-3 rounded-lg bg-[#07110E]/85 border text-xs sm:text-sm text-white placeholder:text-slate-500 ${
+                isSelfLoopApkUrl(apkUrlDraft) ? 'border-amber-400' : 'border-amber-200/20'
+              }`}
             />
+            {isSelfLoopApkUrl(apkUrlDraft) && (
+              <p className="text-[11px] text-amber-300 leading-snug">
+                No pegues majaguastv.vercel.app/apk aquí: pega el enlace de tu archivo .apk en Google Drive
+                o GitHub Releases (o bórralo para detección automática).
+              </p>
+            )}
           </div>
 
           <div className="md:col-span-2 space-y-1">

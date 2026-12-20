@@ -21,6 +21,7 @@ const FIRESTORE_DATABASE_ID = 'ai-studio-2e8fc9fb-aa44-4a9d-9ab7-181f0d80f776';
 const FIRESTORE_DOC_URL = `https://firestore.googleapis.com/v1/projects/${FIRESTORE_PROJECT_ID}/databases/${FIRESTORE_DATABASE_ID}/documents/appSettings/tvDistribution`;
 const FETCH_TIMEOUT_MS = 7_000;
 const CACHE_TTL_MS = 30_000;
+const GITHUB_SLUG_REGEX = /^[a-zA-Z0-9._-]{1,100}$/;
 
 interface PublicTvDistData {
   downloaderCode: string;
@@ -30,6 +31,7 @@ interface PublicTvDistData {
 }
 
 let cachedDoc: { data: PublicTvDistData; expiresAt: number } | null = null;
+let cachedGithubProbe: { url: string; reachable: boolean; expiresAt: number } | null = null;
 
 function isPrivateIp(ip: string): boolean {
   const clean = ip.trim().toLowerCase();
@@ -58,13 +60,25 @@ function isPrivateIp(ip: string): boolean {
   return false;
 }
 
-function normalizeAndValidateHttpsApkUrl(rawUrl: string): string | null {
+function isSelfRedirectUrl(parsed: URL, reqHost?: string): boolean {
+  const host = parsed.hostname.toLowerCase();
+  const cleanReqHost = (reqHost || '').split(':')[0].trim().toLowerCase();
+  const isOwnHost =
+    host === 'majaguastv.vercel.app' || (Boolean(cleanReqHost) && host === cleanReqHost);
+  if (!isOwnHost) return false;
+  const pathname = parsed.pathname.replace(/\/+$/, '').toLowerCase();
+  return pathname === '/apk' || pathname === '/descargar' || pathname === '/api/apk-download';
+}
+
+function normalizeAndValidateHttpsApkUrl(rawUrl: string, reqHost?: string): string | null {
   const trimmed = rawUrl.trim();
   if (!trimmed || trimmed.length > 512) return null;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return null;
     if (parsed.username || parsed.password) return null;
+    if (isSelfRedirectUrl(parsed, reqHost)) return null;
+
     const host = parsed.hostname.toLowerCase();
     if (
       !host ||
@@ -96,6 +110,45 @@ function normalizeAndValidateHttpsApkUrl(rawUrl: string): string | null {
     return parsed.toString();
   } catch {
     return null;
+  }
+}
+
+function getVercelGithubReleaseApkUrl(): string | null {
+  const owner = (process.env.VERCEL_GIT_REPO_OWNER || '').trim();
+  const slug = (process.env.VERCEL_GIT_REPO_SLUG || '').trim();
+  if (!GITHUB_SLUG_REGEX.test(owner) || !GITHUB_SLUG_REGEX.test(slug)) {
+    return null;
+  }
+  return `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(slug)}/releases/download/latest/majaguas-net16-tv.apk`;
+}
+
+async function isReachableGithubReleaseApk(releaseUrl: string): Promise<boolean> {
+  const now = Date.now();
+  if (cachedGithubProbe && cachedGithubProbe.url === releaseUrl && cachedGithubProbe.expiresAt > now) {
+    return cachedGithubProbe.reachable;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3_500);
+  try {
+    const resp = await fetch(releaseUrl, {
+      method: 'HEAD',
+      redirect: 'manual',
+      signal: controller.signal,
+      headers: { 'User-Agent': 'MajaguasTV-APK-Resolver/1.0' },
+    });
+    // GitHub public release asset returns 302 to release-assets.githubusercontent.com (or 200)
+    const reachable = resp.status === 200 || resp.status === 302 || resp.status === 301;
+    cachedGithubProbe = {
+      url: releaseUrl,
+      reachable,
+      expiresAt: Date.now() + 60_000,
+    };
+    return reachable;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -200,7 +253,7 @@ function sendRedirect(res: ApkApiResponse, location: string): void {
 /**
  * Permanent short download endpoint (/apk -> /api/apk-download) designed specifically for
  * AFTVnews Downloader on Android TV, Google TV, Fire TV Stick, and TV Boxes.
- * Redirects straight to the admin-configured public HTTPS APK file (e.g. GitHub Release latest).
+ * Prevents self-redirect loops and automatically resolves public GitHub Release APK if available.
  */
 export async function handleApkDownload(req: ApkApiRequest, res: ApkApiResponse): Promise<void> {
   if (req.method && req.method !== 'GET' && req.method !== 'HEAD') {
@@ -208,16 +261,33 @@ export async function handleApkDownload(req: ApkApiRequest, res: ApkApiResponse)
     return;
   }
 
+  const rawHost = req.headers?.host;
+  const reqHost = typeof rawHost === 'string' ? rawHost : Array.isArray(rawHost) ? rawHost[0] : '';
+
   const dist = await loadPublicTvDistribution();
-  const safeApkUrl = normalizeAndValidateHttpsApkUrl(dist.apkDownloadUrl);
+  let safeApkUrl = normalizeAndValidateHttpsApkUrl(dist.apkDownloadUrl, reqHost);
+  let source: 'firestore' | 'github_release_auto' | 'none' = safeApkUrl ? 'firestore' : 'none';
+
+  // Automatic fallback: if Firestore apkDownloadUrl is empty or mistakenly points to /apk itself,
+  // automatically use the public GitHub Release latest APK published by our workflow!
+  const autoGithubUrl = getVercelGithubReleaseApkUrl();
+  if (!safeApkUrl && autoGithubUrl) {
+    const reachable = await isReachableGithubReleaseApk(autoGithubUrl);
+    if (reachable) {
+      safeApkUrl = autoGithubUrl;
+      source = 'github_release_auto';
+    }
+  }
 
   if (readQueryParam(req, 'format') === 'json') {
     sendJson(res, 200, {
       ok: true,
       configured: Boolean(safeApkUrl),
+      source,
       downloaderCode: dist.downloaderCode,
       apkVersion: dist.apkVersion,
       shortUrl: 'https://majaguastv.vercel.app/apk',
+      autoGithubReleaseUrl: autoGithubUrl || '',
     });
     return;
   }
@@ -227,6 +297,6 @@ export async function handleApkDownload(req: ApkApiRequest, res: ApkApiResponse)
     return;
   }
 
-  // If admin hasn't linked the APK file URL yet, guide the TV/browser to the in-app Downloader screen
+  // Never loop back to /apk; show the in-app Smart TV Downloader guide instead
   sendRedirect(res, '/?instalar-tv=1');
 }

@@ -25,9 +25,27 @@ function sanitizeDownloaderCode(raw: string): string {
   return digits.length >= 4 ? digits : '';
 }
 
+export function isSelfLoopApkUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const currentHost =
+      typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+    const isOwnHost = host === 'majaguastv.vercel.app' || (Boolean(currentHost) && host === currentHost);
+    if (!isOwnHost) return false;
+    const pathname = parsed.pathname.replace(/\/+$/, '').toLowerCase();
+    return pathname === '/apk' || pathname === '/descargar' || pathname === '/api/apk-download';
+  } catch {
+    return false;
+  }
+}
+
 export function normalizeApkDownloadUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim().slice(0, 512);
   if (!trimmed) return '';
+  if (isSelfLoopApkUrl(trimmed)) return '';
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return '';
@@ -217,6 +235,11 @@ export async function saveTvDistributionSettings(input: {
   const rawUrl = input.apkDownloadUrl.trim();
   let normalizedUrl = '';
   if (rawUrl.length > 0) {
+    if (isSelfLoopApkUrl(rawUrl)) {
+      throw new Error(
+        'No pegues majaguastv.vercel.app/apk en este campo (causa redirección infinita). Pega el enlace real del archivo .apk desde GitHub Releases o Google Drive, o déjalo vacío para usar el Release automático.'
+      );
+    }
     normalizedUrl = normalizeApkDownloadUrl(rawUrl);
     if (!normalizedUrl) {
       throw new Error('El enlace del APK debe comenzar con https:// y ser una URL válida.');
