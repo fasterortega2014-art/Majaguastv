@@ -406,12 +406,12 @@ service cloud.firestore {
           'Fútbol Local / Majaguas', 'Otros Torneos'
         ]
         && data.matchDate is string && data.matchDate.size() <= 32
-        && data.youtubeUrl is string && data.youtubeUrl.size() >= 10 && data.youtubeUrl.size() <= 512
-        && data.youtubeUrl.matches('^https?://.+')
-        && data.youtubeVideoId is string && data.youtubeVideoId.size() >= 6 && data.youtubeVideoId.size() <= 20
-        && data.youtubeVideoId.matches('^[a-zA-Z0-9_\\-]{6,20}$')
+        && data.youtubeUrl is string && data.youtubeUrl.size() >= 8 && data.youtubeUrl.size() <= 512
+        && data.youtubeUrl.matches('^(https?://.+|media://[a-zA-Z0-9_\\-]{3,80})$')
+        && data.youtubeVideoId is string && data.youtubeVideoId.size() <= 20
+        && (data.youtubeVideoId == '' || data.youtubeVideoId.matches('^[a-zA-Z0-9_\\-]{6,20}$'))
         && data.thumbnailUrl is string && data.thumbnailUrl.size() <= 512
-        && (data.thumbnailUrl == '' || data.thumbnailUrl.matches('^(/|https?://).+'))
+        && (data.thumbnailUrl == '' || data.thumbnailUrl.matches('^(/|https?://|media://).+'))
         && data.notes is string && data.notes.size() <= 280
         && data.featured is bool
         && data.isActive is bool

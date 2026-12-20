@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Trophy,
   Plus,
@@ -13,10 +13,13 @@ import {
   Loader2,
   Sparkles,
   Star,
+  Play,
+  Upload,
 } from 'lucide-react';
 import {
   FOOTBALL_COMPETITIONS,
   FOOTBALL_HIGHLIGHT_LIMITS,
+  SCHEMA_LIMITS,
   type FootballCompetition,
   type FootballHighlight,
 } from '../types/tv';
@@ -26,7 +29,17 @@ import {
   updateFootballHighlight,
   removeFootballHighlight,
 } from '../lib/tvService';
-import { extractYouTubeVideoId, getYouTubePosterUrl } from '../lib/liveEmbeds';
+import {
+  extractGoogleDriveFileId,
+  extractYouTubeVideoId,
+  getYouTubePosterUrl,
+  resolveVodEmbedUrl,
+} from '../lib/liveEmbeds';
+import {
+  isUploadedMediaUri,
+  uploadAdMediaFile,
+  useResolvedMediaUrl,
+} from '../lib/mediaStorage';
 import { ARTWORK_ASSETS } from '../lib/defaultChannels';
 
 interface FootballAdminTabProps {
@@ -46,6 +59,100 @@ function getTodayLabel(): string {
   }
 }
 
+function detectSourceSummary(url: string): {
+  valid: boolean;
+  label: string;
+  detail: string;
+  youtubeId: string | null;
+  gdriveId: string | null;
+  isUploaded: boolean;
+} {
+  const trimmed = url.trim();
+  if (!trimmed) {
+    return { valid: false, label: '', detail: '', youtubeId: null, gdriveId: null, isUploaded: false };
+  }
+  if (isUploadedMediaUri(trimmed)) {
+    return {
+      valid: true,
+      label: 'Video subido desde tu dispositivo',
+      detail: 'Se reproduce 100% directo dentro de la app sin bloqueos externos.',
+      youtubeId: null,
+      gdriveId: null,
+      isUploaded: true,
+    };
+  }
+  const ytId = extractYouTubeVideoId(trimmed);
+  if (ytId) {
+    return {
+      valid: true,
+      label: 'Video de YouTube detectado',
+      detail: `ID ${ytId} · Pulsa «Probar video aquí» para confirmar que el canal permite verlo completo dentro de la app.`,
+      youtubeId: ytId,
+      gdriveId: null,
+      isUploaded: false,
+    };
+  }
+  const driveId = extractGoogleDriveFileId(trimmed);
+  if (driveId) {
+    return {
+      valid: true,
+      label: 'Video de Google Drive listo',
+      detail: 'Se reproduce 100% nativo en pantalla completa dentro de la app (asegúrate que el enlace sea público).',
+      youtubeId: null,
+      gdriveId: driveId,
+      isUploaded: false,
+    };
+  }
+  const thirdParty = resolveVodEmbedUrl(trimmed);
+  if (thirdParty) {
+    return {
+      valid: true,
+      label: `Video de ${thirdParty.providerLabel} listo`,
+      detail: 'Se reproduce incrustado en pantalla completa dentro de la app sin salir.',
+      youtubeId: null,
+      gdriveId: null,
+      isUploaded: false,
+    };
+  }
+  if (SCHEMA_LIMITS.STREAM_URL_REGEX.test(trimmed)) {
+    return {
+      valid: true,
+      label: 'Enlace de video directo (.mp4 / .m3u8)',
+      detail: 'Se reproduce 100% nativo dentro de la app sin restricciones.',
+      youtubeId: null,
+      gdriveId: null,
+      isUploaded: false,
+    };
+  }
+  return {
+    valid: false,
+    label: 'Enlace no reconocido',
+    detail: 'Pega un enlace que comience por https:// (YouTube, Google Drive, .mp4, .m3u8) o sube un video.',
+    youtubeId: null,
+    gdriveId: null,
+    isUploaded: false,
+  };
+}
+
+const AdminThumbPreview: React.FC<{ src: string; alt: string; className?: string }> = ({
+  src,
+  alt,
+  className = '',
+}) => {
+  const { resolvedUrl } = useResolvedMediaUrl(src);
+  return (
+    <img
+      src={resolvedUrl || ARTWORK_ASSETS.sports}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={(e) => {
+        e.currentTarget.src = ARTWORK_ASSETS.sports;
+      }}
+      className={className}
+    />
+  );
+};
+
 export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, onBanner }) => {
   const [editing, setEditing] = useState<FootballHighlight | null>(null);
   const [youtubeUrl, setYoutubeUrl] = useState('');
@@ -61,15 +168,26 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [loadingMeta, setLoadingMeta] = useState(false);
+  const [showLiveTest, setShowLiveTest] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const detectedVideoId = useMemo(
-    () => (youtubeUrl.trim() ? extractYouTubeVideoId(youtubeUrl) : null),
-    [youtubeUrl]
-  );
+  const sourceInfo = useMemo(() => detectSourceSummary(youtubeUrl), [youtubeUrl]);
 
-  const previewThumbnail = useMemo(
-    () => (youtubeUrl.trim() ? getYouTubePosterUrl(youtubeUrl) : null),
-    [youtubeUrl]
+  const previewThumbnail = useMemo(() => {
+    const trimmed = youtubeUrl.trim();
+    if (!trimmed || sourceInfo.isUploaded) return '';
+    const ytPoster = getYouTubePosterUrl(trimmed);
+    if (ytPoster) return ytPoster;
+    if (sourceInfo.gdriveId) {
+      return `https://drive.google.com/thumbnail?id=${encodeURIComponent(sourceInfo.gdriveId)}&sz=w1000`;
+    }
+    return '';
+  }, [youtubeUrl, sourceInfo.isUploaded, sourceInfo.gdriveId]);
+
+  const { resolvedUrl: resolvedUploadedVideoUrl } = useResolvedMediaUrl(
+    sourceInfo.isUploaded ? youtubeUrl : ''
   );
 
   const resetForm = () => {
@@ -84,6 +202,8 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
     setNotes('');
     setFeatured(false);
     setIsActive(true);
+    setShowLiveTest(false);
+    setUploadStatus('');
   };
 
   const loadForEdit = (item: FootballHighlight) => {
@@ -98,6 +218,7 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
     setNotes(item.notes);
     setFeatured(item.featured);
     setIsActive(item.isActive);
+    setShowLiveTest(false);
     onBanner(null);
   };
 
@@ -126,18 +247,59 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
 
   const handleYoutubeUrlChange = (nextUrl: string) => {
     setYoutubeUrl(nextUrl);
+    setShowLiveTest(false);
     if (!title.trim() && extractYouTubeVideoId(nextUrl)) {
       void handleFetchYoutubeTitle(nextUrl);
+    }
+  };
+
+  const handleUploadLocalVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    onBanner(null);
+    setUploadingVideo(true);
+    setUploadStatus('Preparando video...');
+    try {
+      const uploaded = await uploadAdMediaFile(file, (_pct, label) => {
+        setUploadStatus(label);
+      });
+      if (uploaded.mediaKind !== 'video') {
+        throw new Error('Selecciona un archivo de video (.mp4, .webm o .mov).');
+      }
+      setYoutubeUrl(uploaded.mediaUri);
+      if (!title.trim()) {
+        setTitle(
+          file.name
+            .replace(/\.[^.]+$/, '')
+            .replace(/[_-]+/g, ' ')
+            .trim()
+            .slice(0, FOOTBALL_HIGHLIGHT_LIMITS.TITLE_MAX)
+        );
+      }
+      setShowLiveTest(true);
+      onBanner({
+        type: 'success',
+        text: 'Video cargado listo. Completa los equipos/torneo si deseas y pulsa «Publicar Resumen».',
+      });
+    } catch (err) {
+      onBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo subir el archivo de video.',
+      });
+    } finally {
+      setUploadingVideo(false);
+      setUploadStatus('');
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     onBanner(null);
-    if (!detectedVideoId) {
+    if (!sourceInfo.valid) {
       onBanner({
         type: 'error',
-        text: 'Pega un enlace válido de YouTube (ejemplo: https://www.youtube.com/watch?v=... o https://youtu.be/...).',
+        text: 'Pega un enlace válido de YouTube, Google Drive, video directo (.mp4/.m3u8) o sube un video desde tu dispositivo.',
       });
       return;
     }
@@ -152,7 +314,7 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
         competition,
         matchDate,
         youtubeUrl,
-        thumbnailUrl: previewThumbnail || '',
+        thumbnailUrl: previewThumbnail || editing?.thumbnailUrl || '',
         notes,
         featured,
         isActive,
@@ -168,7 +330,7 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
         await createFootballHighlight(payload);
         onBanner({
           type: 'success',
-          text: `Resumen publicado al instante en la sección Fútbol para todos tus clientes.`,
+          text: `Resumen publicado al instante en la sección Fútbol para ver completo en todos los Smart TV.`,
         });
       }
       resetForm();
@@ -195,7 +357,7 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
         category: 'aviso',
         sponsorName: `Zona Fútbol · ${item.competition}`,
         title: `Nuevo resumen: ${matchup}`.slice(0, 80),
-        message: `Ya disponible en la sección Fútbol de tu Smart TV para ver todos los goles y mejores jugadas.`,
+        message: `Ya disponible el video completo en la sección Fútbol de tu Smart TV para ver todos los goles.`,
         contactInfo: item.matchDate || item.competition,
         whatsappNumber: '',
         mediaUrl: item.thumbnailUrl || ARTWORK_ASSETS.sports,
@@ -280,7 +442,7 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
   const handleDelete = async (item: FootballHighlight) => {
     setBusyId(item.id);
     try {
-      await removeFootballHighlight(item.id);
+      await removeFootballHighlight(item.id, item.youtubeUrl);
       if (editing?.id === item.id) resetForm();
       onBanner({ type: 'success', text: `Resumen "${item.title}" eliminado.` });
     } catch (err) {
@@ -293,9 +455,31 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
     }
   };
 
+  const testEmbedUrl = useMemo(() => {
+    if (!showLiveTest || !sourceInfo.valid) return null;
+    if (sourceInfo.youtubeId) {
+      const origin =
+        typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+          ? `&origin=${encodeURIComponent(window.location.origin)}`
+          : '';
+      return `https://www.youtube.com/embed/${encodeURIComponent(sourceInfo.youtubeId)}?autoplay=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1${origin}`;
+    }
+    const embed = resolveVodEmbedUrl(youtubeUrl);
+    return embed?.embedUrl || null;
+  }, [showLiveTest, sourceInfo, youtubeUrl]);
+
+  const testNativeUrl = useMemo(() => {
+    if (!showLiveTest || !sourceInfo.valid || testEmbedUrl) return null;
+    if (sourceInfo.isUploaded) return resolvedUploadedVideoUrl || null;
+    if (sourceInfo.gdriveId) {
+      return `/api/gdrive-stream?id=${encodeURIComponent(sourceInfo.gdriveId)}`;
+    }
+    return youtubeUrl.trim();
+  }, [showLiveTest, sourceInfo, testEmbedUrl, resolvedUploadedVideoUrl, youtubeUrl]);
+
   return (
     <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-      {/* LEFT: ADD / EDIT YOUTUBE FOOTBALL SUMMARY */}
+      {/* LEFT: ADD / EDIT FOOTBALL SUMMARY */}
       <form
         onSubmit={handleSubmit}
         className="xl:col-span-6 rounded-2xl bg-[#0D1B16]/90 backdrop-blur-md border border-amber-200/15 p-5 sm:p-6 space-y-4"
@@ -304,11 +488,13 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
           <div>
             <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
               <Trophy className="w-5 h-5 text-[#85E62E]" />
-              {editing ? 'Editar Resumen de Fútbol' : 'Subir Resumen de Fútbol (YouTube)'}
+              {editing ? 'Editar Resumen de Fútbol' : 'Subir Resumen de Fútbol'}
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
-              Pega el enlace de YouTube del partido y aparecerá al instante en la sección{' '}
-              <strong className="text-white">Fútbol</strong> y en el <strong className="text-white">Inicio</strong> de todos los Smart TV.
+              Pega el enlace de <strong className="text-white">YouTube</strong>,{' '}
+              <strong className="text-white">Google Drive</strong>, video directo (.mp4/.m3u8) o
+              sube un clip. Tus clientes verán el video completo en pantalla completa dentro de la
+              app.
             </p>
           </div>
           {editing && (
@@ -323,72 +509,147 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
           )}
         </div>
 
-        {/* YOUTUBE URL + LIVE THUMBNAIL PREVIEW */}
+        {/* VIDEO LINK + DIRECT UPLOAD + LIVE IN-APP PLAYBACK TEST */}
         <div className="space-y-2.5 rounded-xl bg-[#07110E]/80 border border-amber-200/15 p-3.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <label htmlFor="fut-yt-url" className="block text-xs font-semibold text-white">
-              Enlace de YouTube del resumen *
+              Enlace del video (YouTube, Google Drive o MP4) *
             </label>
-            {detectedVideoId && (
+            <div className="flex items-center gap-2.5">
+              {sourceInfo.youtubeId && (
+                <button
+                  type="button"
+                  disabled={loadingMeta}
+                  onClick={() => void handleFetchYoutubeTitle()}
+                  className="tv-focus inline-flex items-center gap-1 text-[11px] font-semibold text-[#85E62E] hover:text-white cursor-pointer disabled:opacity-50"
+                >
+                  {loadingMeta ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3 h-3" />
+                  )}
+                  Traer título
+                </button>
+              )}
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+                onChange={handleUploadLocalVideo}
+                className="hidden"
+              />
               <button
                 type="button"
-                disabled={loadingMeta}
-                onClick={() => void handleFetchYoutubeTitle()}
-                className="tv-focus inline-flex items-center gap-1 text-[11px] font-semibold text-[#85E62E] hover:text-white cursor-pointer disabled:opacity-50"
+                disabled={uploadingVideo}
+                onClick={() => fileInputRef.current?.click()}
+                className="tv-focus inline-flex items-center gap-1 text-[11px] font-semibold text-amber-200 hover:text-white cursor-pointer disabled:opacity-50"
               >
-                {loadingMeta ? (
+                {uploadingVideo ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
                 ) : (
-                  <Sparkles className="w-3 h-3" />
+                  <Upload className="w-3 h-3" />
                 )}
-                Traer título de YouTube
+                Subir MP4 (hasta 8 MB)
               </button>
-            )}
+            </div>
           </div>
 
           <input
             id="fut-yt-url"
-            type="url"
+            type="text"
             required
             maxLength={FOOTBALL_HIGHLIGHT_LIMITS.URL_MAX}
             value={youtubeUrl}
             onChange={(e) => handleYoutubeUrlChange(e.target.value)}
-            placeholder="https://www.youtube.com/watch?v=... o https://youtu.be/..."
+            placeholder="https://www.youtube.com/watch?v=...  o  https://drive.google.com/file/d/..."
             className="tv-focus w-full px-3.5 py-2.5 rounded-lg bg-[#0A1712] border border-white/12 text-xs font-mono text-white placeholder-slate-500 focus:border-[#85E62E]"
           />
 
+          {uploadingVideo && uploadStatus && (
+            <p className="text-[11px] text-[#85E62E] inline-flex items-center gap-1.5">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              {uploadStatus}
+            </p>
+          )}
+
           {youtubeUrl.trim() ? (
-            detectedVideoId && previewThumbnail ? (
-              <div className="flex items-center gap-3 pt-1">
-                <img
-                  src={previewThumbnail}
-                  alt="Vista previa del video de YouTube"
-                  referrerPolicy="no-referrer"
-                  className="w-28 aspect-video rounded-lg object-cover border border-[#85E62E]/40 shrink-0 bg-black"
-                />
-                <div className="min-w-0 space-y-1">
-                  <p className="text-xs font-semibold text-[#85E62E] inline-flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    Video de YouTube listo
-                  </p>
-                  <p className="text-[11px] text-slate-300 leading-snug">
-                    ID <span className="font-mono text-amber-200">{detectedVideoId}</span> · La
-                    miniatura se genera automáticamente y el video se reproduce dentro de la app sin
-                    salir.
-                  </p>
+            sourceInfo.valid ? (
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center gap-3">
+                  <AdminThumbPreview
+                    src={previewThumbnail}
+                    alt="Vista previa del resumen"
+                    className="w-24 aspect-video rounded-lg object-cover border border-[#85E62E]/40 shrink-0 bg-black"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-[#85E62E] inline-flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        {sourceInfo.label}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowLiveTest((v) => !v)}
+                        className="tv-focus inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#6BBF1A]/20 hover:bg-[#6BBF1A]/35 border border-[#85E62E]/40 text-[#B7F86E] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                        {showLiveTest ? 'Ocultar prueba' : 'Probar video aquí'}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-snug">{sourceInfo.detail}</p>
+                  </div>
                 </div>
+
+                {/* Live in-app playback test player so admin confirms zero YouTube Error 150 before publishing */}
+                {showLiveTest && (
+                  <div className="space-y-1.5">
+                    <div className="relative aspect-video w-full rounded-lg overflow-hidden bg-black border border-white/15">
+                      {testEmbedUrl ? (
+                        <iframe
+                          key={testEmbedUrl}
+                          src={testEmbedUrl}
+                          title="Prueba de reproducción en app"
+                          sandbox="allow-scripts allow-same-origin allow-presentation allow-forms"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
+                          allowFullScreen
+                          referrerPolicy="strict-origin-when-cross-origin"
+                          className="w-full h-full border-0 bg-black"
+                        />
+                      ) : testNativeUrl ? (
+                        <video
+                          key={testNativeUrl}
+                          src={testNativeUrl}
+                          controls
+                          playsInline
+                          className="w-full h-full object-contain bg-black"
+                        />
+                      ) : null}
+                    </div>
+                    {sourceInfo.youtubeId && (
+                      <p className="text-[11px] text-amber-200/90 leading-snug">
+                        Si ves el video reproduciéndose arriba, tus clientes lo verán completo en su
+                        Smart TV. Si YouTube muestra «Video no disponible», ese canal bloqueó
+                        apps externas: usa otro video de YouTube público, Google Drive o sube el
+                        MP4.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <p className="text-[11px] text-amber-300 inline-flex items-center gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                No reconocemos este enlace como video de YouTube. Copia el link desde el botón
-                «Compartir» de YouTube.
+                {sourceInfo.detail}
               </p>
             )
           ) : (
-            <p className="text-[11px] text-slate-400">
-              Funciona con enlaces normales de YouTube, enlaces cortos{' '}
-              <span className="font-mono text-slate-200">youtu.be</span> y YouTube Shorts.
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Acepta <span className="text-slate-200">YouTube</span> (enlaces normales,{' '}
+              <span className="font-mono text-slate-200">youtu.be</span> o Shorts),{' '}
+              <span className="text-slate-200">Google Drive</span> público (sin bloqueos de
+              YouTube), enlaces <span className="font-mono text-slate-200">.mp4/.m3u8</span> o
+              videos subidos directo desde tu equipo.
             </p>
           )}
         </div>
@@ -443,7 +704,8 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
 
         <div className="space-y-1">
           <label htmlFor="fut-title" className="block text-xs font-semibold text-slate-300">
-            Título del resumen {homeTeam.trim() && awayTeam.trim() ? '(opcional si ya pusiste equipos)' : '*'}
+            Título del resumen{' '}
+            {homeTeam.trim() && awayTeam.trim() ? '(opcional si ya pusiste equipos)' : '*'}
           </label>
           <input
             id="fut-title"
@@ -531,7 +793,7 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
 
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || uploadingVideo}
             className="tv-focus inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#6BBF1A] hover:bg-[#7AD621] disabled:opacity-60 text-[#071104] text-sm font-bold cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
@@ -548,7 +810,8 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
             <span className="font-mono tabular-nums text-slate-400">({highlights.length})</span>
           </h3>
           <p className="text-xs text-slate-400">
-            Tus clientes los ven al instante en la pestaña <strong className="text-slate-200">Fútbol</strong> y en el carrusel de <strong className="text-slate-200">Inicio</strong>.
+            Al tocar cualquier tarjeta, tus clientes ven el video completo en pantalla completa sin
+            salir de la app.
           </p>
         </div>
 
@@ -557,8 +820,8 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
             <Trophy className="w-7 h-7 text-amber-300/75 mx-auto" />
             <p className="text-sm font-semibold text-white">Aún no hay resúmenes publicados</p>
             <p className="text-xs text-slate-400 max-w-sm mx-auto">
-              Pega el enlace de YouTube del primer partido a la izquierda y pulsa «Publicar
-              Resumen».
+              Pega el enlace de YouTube o Google Drive a la izquierda, pruébalo en un clic y pulsa
+              «Publicar Resumen».
             </p>
           </div>
         ) : (
@@ -580,13 +843,9 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
                   }`}
                 >
                   <div className="flex items-start gap-3">
-                    <img
-                      src={item.thumbnailUrl || ARTWORK_ASSETS.sports}
+                    <AdminThumbPreview
+                      src={item.thumbnailUrl}
                       alt={item.title}
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        e.currentTarget.src = ARTWORK_ASSETS.sports;
-                      }}
                       className="w-24 aspect-video rounded-lg object-cover border border-white/10 shrink-0 bg-black"
                     />
                     <div className="min-w-0 flex-1">
@@ -608,7 +867,9 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
                         <p className="text-xs text-slate-300/80 truncate">{item.title}</p>
                       )}
                       <p className="text-[11px] font-mono text-slate-500 truncate mt-0.5">
-                        {item.youtubeUrl}
+                        {isUploadedMediaUri(item.youtubeUrl)
+                          ? 'Video MP4 subido directo en la app'
+                          : item.youtubeUrl}
                       </p>
                     </div>
                   </div>
@@ -635,7 +896,11 @@ export const FootballAdminTab: React.FC<FootballAdminTabProps> = ({ highlights, 
                           : 'bg-white/8 hover:bg-white/15 text-slate-200'
                       }`}
                     >
-                      <Star className={`w-3.5 h-3.5 ${item.featured ? 'fill-amber-300 text-amber-300' : ''}`} />
+                      <Star
+                        className={`w-3.5 h-3.5 ${
+                          item.featured ? 'fill-amber-300 text-amber-300' : ''
+                        }`}
+                      />
                       {item.featured ? 'Destacado' : 'Destacar'}
                     </button>
 

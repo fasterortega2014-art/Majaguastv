@@ -1458,12 +1458,14 @@ export interface FootballHighlightInput {
 
 function normalizeFootballHighlightPayload(input: FootballHighlightInput) {
   const safeYoutubeUrl = input.youtubeUrl.trim().slice(0, FOOTBALL_HIGHLIGHT_LIMITS.URL_MAX);
-  const videoId = extractYouTubeVideoId(safeYoutubeUrl);
-  if (!safeYoutubeUrl || !SCHEMA_LIMITS.STREAM_URL_REGEX.test(safeYoutubeUrl) || !videoId) {
+  const isUploaded = isUploadedMediaUri(safeYoutubeUrl);
+  if (!safeYoutubeUrl || (!isUploaded && !SCHEMA_LIMITS.STREAM_URL_REGEX.test(safeYoutubeUrl))) {
     throw new Error(
-      'Pega un enlace válido de YouTube (ej. https://www.youtube.com/watch?v=... o https://youtu.be/...).'
+      'Pega un enlace válido de YouTube, Google Drive, video directo (.mp4 / .m3u8) o sube un video desde tu dispositivo.'
     );
   }
+
+  const videoId = isUploaded ? '' : extractYouTubeVideoId(safeYoutubeUrl) || '';
 
   const safeHome = input.homeTeam.trim().slice(0, FOOTBALL_HIGHLIGHT_LIMITS.TEAM_MAX);
   const safeAway = input.awayTeam.trim().slice(0, FOOTBALL_HIGHLIGHT_LIMITS.TEAM_MAX);
@@ -1477,9 +1479,12 @@ function normalizeFootballHighlightPayload(input: FootballHighlightInput) {
   const safeNotes = input.notes.trim().slice(0, FOOTBALL_HIGHLIGHT_LIMITS.NOTES_MAX);
 
   const rawThumb = (input.thumbnailUrl || '').trim().slice(0, FOOTBALL_HIGHLIGHT_LIMITS.URL_MAX);
-  const autoThumb = getYouTubePosterUrl(safeYoutubeUrl) || '';
+  const autoThumb = !isUploaded ? getYouTubePosterUrl(safeYoutubeUrl) || '' : '';
   const safeThumb =
-    rawThumb && (rawThumb.startsWith('/') || SCHEMA_LIMITS.STREAM_URL_REGEX.test(rawThumb))
+    rawThumb &&
+    (rawThumb.startsWith('/') ||
+      SCHEMA_LIMITS.STREAM_URL_REGEX.test(rawThumb) ||
+      isUploadedMediaUri(rawThumb))
       ? rawThumb
       : autoThumb;
 
@@ -1593,10 +1598,16 @@ export async function updateFootballHighlight(
   }
 }
 
-export async function removeFootballHighlight(highlightId: string): Promise<void> {
+export async function removeFootballHighlight(
+  highlightId: string,
+  existingVideoUrl?: string
+): Promise<void> {
   const path = `footballHighlights/${highlightId}`;
   try {
     await deleteDoc(doc(db, 'footballHighlights', highlightId));
+    if (existingVideoUrl && isUploadedMediaUri(existingVideoUrl)) {
+      await deleteUploadedMediaAsset(existingVideoUrl).catch(() => {});
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

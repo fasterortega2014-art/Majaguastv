@@ -691,6 +691,10 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
       setActiveMovieId(null);
       return 'handled';
     }
+    if (selectedFootballId) {
+      setSelectedFootballId(null);
+      return 'handled';
+    }
     if (section === 'live' && hudVisible) {
       setHudVisible(false);
       return 'handled';
@@ -724,7 +728,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     }, DOUBLE_BACK_EXIT_WINDOW_MS);
 
     return 'handled';
-  }, [channelDrawerOpen, activeMovieId, section, hudVisible]);
+  }, [channelDrawerOpen, activeMovieId, selectedFootballId, section, hudVisible]);
 
   const handleBackActionRef = useRef(handleBackAction);
   useEffect(() => {
@@ -2094,13 +2098,15 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
             />
           )}
 
-          {/* VIEW 4E: FOOTBALL MATCH HIGHLIGHTS (YOUTUBE) */}
+          {/* VIEW 4E: FOOTBALL MATCH HIGHLIGHTS (FULL-SCREEN IN-APP VIDEO PLAYER) */}
           {section === 'football' && (
             <FootballHighlightsSection
               highlights={playableFootballHighlights}
               isAdmin={session.isAdmin}
-              initialHighlightId={selectedFootballId}
+              activeTheaterHighlightId={selectedFootballId}
+              onSelectTheaterHighlight={setSelectedFootballId}
               onOpenAdminUpload={() => {
+                setSelectedFootballId(null);
                 setAdminInitialTab('football');
                 setSection('admin');
               }}

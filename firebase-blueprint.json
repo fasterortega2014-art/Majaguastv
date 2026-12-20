@@ -859,19 +859,21 @@
         },
         "youtubeUrl": {
           "type": "string",
-          "minLength": 10,
+          "minLength": 8,
           "maxLength": 512,
-          "pattern": "^https?://.+"
+          "pattern": "^(https?://.+|media://[a-zA-Z0-9_-]{3,80})$",
+          "description": "YouTube link, Google Drive link, direct .mp4/.m3u8 video URL, embeddable video link, or uploaded media://<assetId>"
         },
         "youtubeVideoId": {
           "type": "string",
-          "minLength": 6,
           "maxLength": 20,
-          "pattern": "^[a-zA-Z0-9_-]{6,20}$"
+          "pattern": "^([a-zA-Z0-9_-]{6,20})?$",
+          "description": "Extracted YouTube video ID when youtubeUrl is a YouTube link, or empty string for direct/Drive/uploaded videos"
         },
         "thumbnailUrl": {
           "type": "string",
-          "maxLength": 512
+          "maxLength": 512,
+          "description": "Auto-generated YouTube/Drive thumbnail URL, external https:// image, local asset path, or media://<assetId>"
         },
         "notes": {
           "type": "string",
