@@ -385,6 +385,41 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidFootballHighlight(data) {
+      return data.keys().hasAll([
+          'title', 'homeTeam', 'awayTeam', 'score', 'competition', 'matchDate',
+          'youtubeUrl', 'youtubeVideoId', 'thumbnailUrl', 'notes',
+          'featured', 'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'homeTeam', 'awayTeam', 'score', 'competition', 'matchDate',
+          'youtubeUrl', 'youtubeVideoId', 'thumbnailUrl', 'notes',
+          'featured', 'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.homeTeam is string && data.homeTeam.size() <= 40
+        && data.awayTeam is string && data.awayTeam.size() <= 40
+        && data.score is string && data.score.size() <= 16
+        && data.competition in [
+          'Liga FUTVE', 'Champions League', 'LaLiga', 'Premier League', 'Serie A',
+          'Copa Libertadores', 'Eliminatorias / Selecciones', 'Mundial',
+          'Fútbol Local / Majaguas', 'Otros Torneos'
+        ]
+        && data.matchDate is string && data.matchDate.size() <= 32
+        && data.youtubeUrl is string && data.youtubeUrl.size() >= 10 && data.youtubeUrl.size() <= 512
+        && data.youtubeUrl.matches('^https?://.+')
+        && data.youtubeVideoId is string && data.youtubeVideoId.size() >= 6 && data.youtubeVideoId.size() <= 20
+        && data.youtubeVideoId.matches('^[a-zA-Z0-9_\\-]{6,20}$')
+        && data.thumbnailUrl is string && data.thumbnailUrl.size() <= 512
+        && (data.thumbnailUrl == '' || data.thumbnailUrl.matches('^(/|https?://).+'))
+        && data.notes is string && data.notes.size() <= 280
+        && data.featured is bool
+        && data.isActive is bool
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Collection: /admins/{adminId}
     // ---------------------------------------------------------
@@ -822,6 +857,41 @@ service cloud.firestore {
         && isAdmin();
 
       allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /footballHighlights/{highlightId} (YouTube Football Summaries)
+    // ---------------------------------------------------------
+    match /footballHighlights/{highlightId} {
+      allow get: if isSignedIn()
+        && isValidId(highlightId)
+        && (existing().isActive == true || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().isActive == true || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(highlightId)
+        && isValidFootballHighlight(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(highlightId)
+        && isValidFootballHighlight(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'homeTeam', 'awayTeam', 'score', 'competition', 'matchDate',
+          'youtubeUrl', 'youtubeVideoId', 'thumbnailUrl', 'notes',
+          'featured', 'isActive', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(highlightId) && isAdmin();
     }
   }
 }

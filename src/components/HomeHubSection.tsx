@@ -15,12 +15,14 @@ import {
   Snowflake,
   MonitorPlay,
   Music,
+  Trophy,
 } from 'lucide-react';
 import {
   PLAN_RANK,
   type Channel,
   type CommunityEvent,
   type CompanyVideo,
+  type FootballHighlight,
   type Movie,
   type PlanTier,
   type RadioStation,
@@ -42,6 +44,7 @@ interface HomeHubSectionProps {
   watchHistory: WatchHistoryItem[];
   companyVideos: CompanyVideo[];
   events: CommunityEvent[];
+  footballHighlights: FootballHighlight[];
   movies: Movie[];
   radios: RadioStation[];
   onSelectChannel: (channel: Channel) => void;
@@ -49,6 +52,7 @@ interface HomeHubSectionProps {
   onOpenGuide: () => void;
   onOpenCompanyVideo: (videoId?: string) => void;
   onOpenEvent: (eventId?: string) => void;
+  onOpenFootball: (highlightId?: string) => void;
   onOpenMovie: (movieId?: string) => void;
   onOpenRadio: (stationId?: string) => void;
 }
@@ -156,6 +160,7 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
   watchHistory,
   companyVideos,
   events,
+  footballHighlights,
   movies,
   radios,
   onSelectChannel,
@@ -163,6 +168,7 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
   onOpenGuide,
   onOpenCompanyVideo,
   onOpenEvent,
+  onOpenFootball,
   onOpenMovie,
   onOpenRadio,
 }) => {
@@ -172,6 +178,7 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
   const channelsRailRef = useRef<HTMLDivElement | null>(null);
   const companyRailRef = useRef<HTMLDivElement | null>(null);
   const eventsRailRef = useRef<HTMLDivElement | null>(null);
+  const footballRailRef = useRef<HTMLDivElement | null>(null);
   const moviesRailRef = useRef<HTMLDivElement | null>(null);
   const radioRailRef = useRef<HTMLDivElement | null>(null);
 
@@ -741,6 +748,76 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
                 </div>
               </button>
             ))}
+          </div>
+        </section>
+      )}
+
+      {/* RAIL 3B: RESÚMENES DE FÚTBOL (YOUTUBE HIGHLIGHTS) */}
+      {footballHighlights.length > 0 && (
+        <section className="space-y-3.5">
+          <RailHeader
+            title="Resúmenes de Fútbol"
+            subtitle="Goles, jugadas y resúmenes completos de tus ligas favoritas"
+            icon={Trophy}
+            iconColorClass="text-[#85E62E]"
+            actionLabel="Ver Todos"
+            onAction={() => onOpenFootball()}
+            onScrollLeft={() => scrollRail(footballRailRef, -1)}
+            onScrollRight={() => scrollRail(footballRailRef, 1)}
+          />
+
+          <div
+            ref={footballRailRef}
+            className="flex gap-4 overflow-x-auto tv-scroll py-2 px-1 -mx-1 scroll-smooth"
+          >
+            {footballHighlights.slice(0, 12).map((item) => {
+              const label =
+                item.homeTeam && item.awayTeam
+                  ? `${item.homeTeam} vs ${item.awayTeam}`
+                  : item.title;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onOpenFootball(item.id)}
+                  className="tv-focus group w-[270px] sm:w-[295px] shrink-0 rounded-xl overflow-hidden bg-[#0D1B16]/92 border border-amber-200/14 hover:border-[#85E62E]/55 text-left transition-all cursor-pointer flex flex-col"
+                >
+                  <div className="relative aspect-video w-full overflow-hidden bg-[#07110E]">
+                    <ResolvedCoverImage
+                      src={item.thumbnailUrl}
+                      fallback={ARTWORK_ASSETS.sports}
+                      alt={item.title}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/95 via-black/25 to-transparent" />
+                    <div className="absolute bottom-2.5 inset-x-3 flex items-end justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold text-amber-200 truncate">
+                          {item.competition}
+                          {item.score ? ` · ${item.score}` : ''}
+                        </p>
+                        <p className="font-display text-sm font-bold text-white truncate leading-snug">
+                          {label}
+                        </p>
+                      </div>
+                      <span className="w-8 h-8 rounded-lg bg-[#6BBF1A] text-[#061104] flex items-center justify-center shrink-0">
+                        <Play className="w-4 h-4 fill-current" />
+                      </span>
+                    </div>
+                  </div>
+                  {(item.matchDate || item.notes) && (
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-300/85">
+                      <span className="truncate">{item.notes || item.title}</span>
+                      {item.matchDate && (
+                        <span className="font-mono tabular-nums text-[11px] text-slate-400 shrink-0">
+                          {item.matchDate}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </section>
       )}

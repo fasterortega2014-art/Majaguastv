@@ -27,6 +27,7 @@ import {
   RADIO_LIMITS,
   EVENT_LIMITS,
   COMPANY_VIDEO_LIMITS,
+  FOOTBALL_HIGHLIGHT_LIMITS,
   type Channel,
   type Movie,
   type MovieGenre,
@@ -51,8 +52,14 @@ import {
   type CompanyVideo,
   type CompanyVideoCategory,
   type CompanyVideoSource,
+  type FootballCompetition,
+  type FootballHighlight,
 } from '../types/tv';
-import { detectEventPlatform } from './liveEmbeds';
+import {
+  detectEventPlatform,
+  extractYouTubeVideoId,
+  getYouTubePosterUrl,
+} from './liveEmbeds';
 import { deleteUploadedMediaAsset, isUploadedMediaUri } from './mediaStorage';
 
 const LOCAL_FAVS_KEY = 'majaguas_tv_favorites_v1';
@@ -1426,6 +1433,170 @@ export async function removeCompanyVideo(videoId: string, existingVideoUrl?: str
     if (existingVideoUrl && isUploadedMediaUri(existingVideoUrl)) {
       await deleteUploadedMediaAsset(existingVideoUrl).catch(() => {});
     }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ============================================================
+// Football Match Highlights (/footballHighlights/{highlightId})
+// YouTube Match Summaries & Goals for Smart TV Subscribers
+// ============================================================
+export interface FootballHighlightInput {
+  title: string;
+  homeTeam: string;
+  awayTeam: string;
+  score: string;
+  competition: FootballCompetition;
+  matchDate: string;
+  youtubeUrl: string;
+  thumbnailUrl?: string;
+  notes: string;
+  featured: boolean;
+  isActive: boolean;
+}
+
+function normalizeFootballHighlightPayload(input: FootballHighlightInput) {
+  const safeYoutubeUrl = input.youtubeUrl.trim().slice(0, FOOTBALL_HIGHLIGHT_LIMITS.URL_MAX);
+  const videoId = extractYouTubeVideoId(safeYoutubeUrl);
+  if (!safeYoutubeUrl || !SCHEMA_LIMITS.STREAM_URL_REGEX.test(safeYoutubeUrl) || !videoId) {
+    throw new Error(
+      'Pega un enlace válido de YouTube (ej. https://www.youtube.com/watch?v=... o https://youtu.be/...).'
+    );
+  }
+
+  const safeHome = input.homeTeam.trim().slice(0, FOOTBALL_HIGHLIGHT_LIMITS.TEAM_MAX);
+  const safeAway = input.awayTeam.trim().slice(0, FOOTBALL_HIGHLIGHT_LIMITS.TEAM_MAX);
+  const safeScore = input.score.trim().slice(0, FOOTBALL_HIGHLIGHT_LIMITS.SCORE_MAX);
+  const fallbackTitle =
+    safeHome && safeAway
+      ? `${safeHome} vs ${safeAway}${safeScore ? ` (${safeScore})` : ''}`
+      : 'Resumen de Fútbol';
+  const safeTitle = (input.title.trim() || fallbackTitle).slice(0, FOOTBALL_HIGHLIGHT_LIMITS.TITLE_MAX);
+  const safeDate = input.matchDate.trim().slice(0, FOOTBALL_HIGHLIGHT_LIMITS.DATE_MAX);
+  const safeNotes = input.notes.trim().slice(0, FOOTBALL_HIGHLIGHT_LIMITS.NOTES_MAX);
+
+  const rawThumb = (input.thumbnailUrl || '').trim().slice(0, FOOTBALL_HIGHLIGHT_LIMITS.URL_MAX);
+  const autoThumb = getYouTubePosterUrl(safeYoutubeUrl) || '';
+  const safeThumb =
+    rawThumb && (rawThumb.startsWith('/') || SCHEMA_LIMITS.STREAM_URL_REGEX.test(rawThumb))
+      ? rawThumb
+      : autoThumb;
+
+  return {
+    title: safeTitle,
+    homeTeam: safeHome,
+    awayTeam: safeAway,
+    score: safeScore,
+    competition: input.competition,
+    matchDate: safeDate,
+    youtubeUrl: safeYoutubeUrl,
+    youtubeVideoId: videoId,
+    thumbnailUrl: safeThumb,
+    notes: safeNotes,
+    featured: Boolean(input.featured),
+    isActive: Boolean(input.isActive),
+  };
+}
+
+export function subscribeFootballHighlights(
+  isAdminView: boolean,
+  onData: (highlights: FootballHighlight[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'footballHighlights';
+  const q = isAdminView
+    ? query(collection(db, path), limit(100))
+    : query(collection(db, path), where('isActive', '==', true), limit(80));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: FootballHighlight[] = snapshot.docs
+        .map((d) => {
+          const data = d.data();
+          const updatedAtVal = data.updatedAt as { toMillis?: () => number } | null | undefined;
+          const updatedAtMs =
+            typeof updatedAtVal?.toMillis === 'function' ? updatedAtVal.toMillis() : Date.now();
+          const ytUrl = String(data.youtubeUrl || '');
+          const ytId = String(data.youtubeVideoId || '') || extractYouTubeVideoId(ytUrl) || '';
+          return {
+            id: d.id,
+            title: String(data.title || ''),
+            homeTeam: String(data.homeTeam || ''),
+            awayTeam: String(data.awayTeam || ''),
+            score: String(data.score || ''),
+            competition: (data.competition as FootballCompetition) || 'Otros Torneos',
+            matchDate: String(data.matchDate || ''),
+            youtubeUrl: ytUrl,
+            youtubeVideoId: ytId,
+            thumbnailUrl:
+              String(data.thumbnailUrl || '') ||
+              (ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : ''),
+            notes: String(data.notes || ''),
+            featured: Boolean(data.featured),
+            isActive: Boolean(data.isActive),
+            createdBy: String(data.createdBy || ''),
+            updatedAtMs,
+          };
+        })
+        .sort((a, b) => {
+          if (a.featured !== b.featured) return a.featured ? -1 : 1;
+          return b.updatedAtMs - a.updatedAtMs;
+        });
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function createFootballHighlight(input: FootballHighlightInput): Promise<string> {
+  const adminUid = auth.currentUser?.uid;
+  if (!adminUid) {
+    throw new Error('Debes iniciar sesión como administrador.');
+  }
+  const id = sanitizeId(`fut_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `footballHighlights/${id}`;
+  const payload = normalizeFootballHighlightPayload(input);
+  try {
+    await setDoc(doc(db, 'footballHighlights', id), {
+      ...payload,
+      createdBy: adminUid.slice(0, 128),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateFootballHighlight(
+  highlightId: string,
+  input: FootballHighlightInput
+): Promise<void> {
+  const path = `footballHighlights/${highlightId}`;
+  const payload = normalizeFootballHighlightPayload(input);
+  try {
+    await updateDoc(doc(db, 'footballHighlights', highlightId), {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeFootballHighlight(highlightId: string): Promise<void> {
+  const path = `footballHighlights/${highlightId}`;
+  try {
+    await deleteDoc(doc(db, 'footballHighlights', highlightId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

@@ -50,6 +50,7 @@ import {
   type ChannelCategory,
   type CommunityEvent,
   type CompanyVideo,
+  type FootballHighlight,
   type Movie,
   type MovieGenre,
   type RadioStation,
@@ -66,6 +67,7 @@ import { AdminPanel, type AdminTab } from './AdminPanel';
 import { RadioSection } from './RadioSection';
 import { CommunityEventsSection } from './CommunityEventsSection';
 import { CompanyChannelSection } from './CompanyChannelSection';
+import { FootballHighlightsSection } from './FootballHighlightsSection';
 import { HomeHubSection } from './HomeHubSection';
 import { MajaguasLogo } from './MajaguasLogo';
 import { ChristmasHeaderGarland } from './ChristmasDecor';
@@ -85,6 +87,7 @@ type NavSection =
   | 'live'
   | 'company'
   | 'events'
+  | 'football'
   | 'movies'
   | 'radio'
   | 'epg'
@@ -108,6 +111,7 @@ const NAV_SECTION_META: Record<
   live: { Icon: Tv, colorClass: 'text-emerald-300' },
   company: { Icon: Building2, colorClass: 'text-teal-300' },
   events: { Icon: Video, colorClass: 'text-rose-400' },
+  football: { Icon: Trophy, colorClass: 'text-[#85E62E]' },
   movies: { Icon: Clapperboard, colorClass: 'text-violet-400' },
   radio: { Icon: Radio, colorClass: 'text-amber-300' },
   epg: { Icon: LayoutGrid, colorClass: 'text-sky-400' },
@@ -160,6 +164,7 @@ interface SmartTVAppProps {
   broadcasts: BroadcastMessage[];
   events: CommunityEvent[];
   companyVideos: CompanyVideo[];
+  footballHighlights: FootballHighlight[];
   favoriteIds: string[];
   watchHistory: WatchHistoryItem[];
   onToggleFavorite: (channel: Channel) => void;
@@ -198,6 +203,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   broadcasts,
   events,
   companyVideos,
+  footballHighlights,
   favoriteIds,
   watchHistory,
   onToggleFavorite,
@@ -222,6 +228,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const [activeMovieId, setActiveMovieId] = useState<string | null>(null);
   const [selectedCompanyVideoId, setSelectedCompanyVideoId] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [selectedFootballId, setSelectedFootballId] = useState<string | null>(null);
   const [selectedRadioId, setSelectedRadioId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [currentChannelId, setCurrentChannelId] = useState<string>(
@@ -805,12 +812,18 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     [playableChannels, favoriteIds]
   );
 
+  const playableFootballHighlights = useMemo(
+    () => footballHighlights.filter((h) => h.isActive || session.isAdmin),
+    [footballHighlights, session.isAdmin]
+  );
+
   const navItems: { id: NavSection; label: string }[] = session.isAdmin
     ? [
         { id: 'home', label: 'Inicio' },
         { id: 'live', label: 'En Vivo' },
         { id: 'company', label: 'Canal 16' },
         { id: 'events', label: 'Eventos' },
+        { id: 'football', label: 'Fútbol' },
         { id: 'movies', label: 'Películas' },
         { id: 'radio', label: 'Radio FM' },
         { id: 'epg', label: 'Guía EPG' },
@@ -821,6 +834,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         { id: 'live', label: 'En Vivo' },
         { id: 'company', label: 'Canal 16' },
         { id: 'events', label: 'Eventos' },
+        { id: 'football', label: 'Fútbol' },
         { id: 'movies', label: 'Películas' },
         { id: 'radio', label: 'Radio FM' },
         { id: 'epg', label: 'Guía EPG' },
@@ -1336,6 +1350,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               watchHistory={watchHistory}
               companyVideos={playableCompanyVideos}
               events={playableEvents}
+              footballHighlights={playableFootballHighlights}
               movies={playableMovies}
               radios={playableRadios}
               onSelectChannel={(ch) => selectChannel(ch, { jumpToLive: true })}
@@ -1356,6 +1371,11 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               onOpenEvent={(eventId) => {
                 setSelectedEventId(eventId || null);
                 setSection('events');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onOpenFootball={(highlightId) => {
+                setSelectedFootballId(highlightId || null);
+                setSection('football');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               onOpenMovie={(movieId) => {
@@ -2074,6 +2094,19 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
             />
           )}
 
+          {/* VIEW 4E: FOOTBALL MATCH HIGHLIGHTS (YOUTUBE) */}
+          {section === 'football' && (
+            <FootballHighlightsSection
+              highlights={playableFootballHighlights}
+              isAdmin={session.isAdmin}
+              initialHighlightId={selectedFootballId}
+              onOpenAdminUpload={() => {
+                setAdminInitialTab('football');
+                setSection('admin');
+              }}
+            />
+          )}
+
           {/* VIEW 5: ISP ADMIN CONSOLE */}
           {section === 'admin' && session.isAdmin && (
             <AdminPanel
@@ -2086,6 +2119,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               broadcasts={broadcasts}
               events={events}
               companyVideos={companyVideos}
+              footballHighlights={footballHighlights}
               initialTab={adminInitialTab}
             />
           )}

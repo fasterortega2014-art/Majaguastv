@@ -325,6 +325,58 @@ export const COMPANY_VIDEO_LIMITS = {
   URL_MAX: 512,
 } as const;
 
+export type FootballCompetition =
+  | 'Liga FUTVE'
+  | 'Champions League'
+  | 'LaLiga'
+  | 'Premier League'
+  | 'Serie A'
+  | 'Copa Libertadores'
+  | 'Eliminatorias / Selecciones'
+  | 'Mundial'
+  | 'Fútbol Local / Majaguas'
+  | 'Otros Torneos';
+
+export const FOOTBALL_COMPETITIONS: FootballCompetition[] = [
+  'Liga FUTVE',
+  'Champions League',
+  'LaLiga',
+  'Premier League',
+  'Serie A',
+  'Copa Libertadores',
+  'Eliminatorias / Selecciones',
+  'Mundial',
+  'Fútbol Local / Majaguas',
+  'Otros Torneos',
+];
+
+export interface FootballHighlight {
+  id: string;
+  title: string;
+  homeTeam: string;
+  awayTeam: string;
+  score: string;
+  competition: FootballCompetition;
+  matchDate: string;
+  youtubeUrl: string;
+  youtubeVideoId: string;
+  thumbnailUrl: string;
+  notes: string;
+  featured: boolean;
+  isActive: boolean;
+  createdBy: string;
+  updatedAtMs: number;
+}
+
+export const FOOTBALL_HIGHLIGHT_LIMITS = {
+  TITLE_MAX: 100,
+  TEAM_MAX: 40,
+  SCORE_MAX: 16,
+  DATE_MAX: 32,
+  URL_MAX: 512,
+  NOTES_MAX: 280,
+} as const;
+
 export interface WatchHistoryItem {
   channelId: string;
   channelName: string;

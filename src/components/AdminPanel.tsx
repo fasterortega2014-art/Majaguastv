@@ -28,6 +28,7 @@ import {
   Copy,
   Check,
   ExternalLink,
+  Trophy,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -40,6 +41,7 @@ import {
   type ChannelCategory,
   type CommunityEvent,
   type CompanyVideo,
+  type FootballHighlight,
   type Movie,
   type MovieGenre,
   type MovieLanguage,
@@ -53,6 +55,7 @@ import { BroadcastAdminTab } from './BroadcastAdminTab';
 import { RadioAdminTab } from './RadioAdminTab';
 import { EventsAdminTab } from './EventsAdminTab';
 import { CompanyChannelAdminTab } from './CompanyChannelAdminTab';
+import { FootballAdminTab } from './FootballAdminTab';
 import { MoviePosterArtwork, isGenericPlaceholderPoster } from './MoviePosterArtwork';
 import {
   listSubscribersAdmin,
@@ -118,6 +121,7 @@ interface AdminPanelProps {
   broadcasts: BroadcastMessage[];
   events: CommunityEvent[];
   companyVideos: CompanyVideo[];
+  footballHighlights: FootballHighlight[];
   initialTab?: AdminTab;
 }
 
@@ -126,6 +130,7 @@ export type AdminTab =
   | 'channels'
   | 'company'
   | 'events'
+  | 'football'
   | 'movies'
   | 'radios'
   | 'broadcasts';
@@ -151,6 +156,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   broadcasts,
   events,
   companyVideos,
+  footballHighlights,
   initialTab,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab || 'subscribers');
@@ -1568,6 +1574,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('football')}
+          className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'football'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Trophy className="w-4 h-4" />
+          Resúmenes Fútbol
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('movies')}
           className={`tv-focus px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'movies'
@@ -2121,6 +2139,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* TAB 4D: CANAL 16 MAJAGUAS.NET16 CORPORATE CHANNEL */}
       {activeTab === 'company' && (
         <CompanyChannelAdminTab videos={companyVideos} onBanner={setBanner} />
+      )}
+
+      {/* TAB 4E: FOOTBALL MATCH HIGHLIGHTS (YOUTUBE) */}
+      {activeTab === 'football' && (
+        <FootballAdminTab highlights={footballHighlights} onBanner={setBanner} />
       )}
 
       {/* MODAL: CREATE / EDIT SUBSCRIBER */}

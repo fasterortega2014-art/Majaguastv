@@ -12,6 +12,7 @@ import {
   subscribeChannels,
   subscribeCommunityEvents,
   subscribeCompanyVideos,
+  subscribeFootballHighlights,
   subscribeMovies,
   subscribeRadios,
   subscribeSubscriberForUid,
@@ -31,6 +32,7 @@ import type {
   Channel,
   CommunityEvent,
   CompanyVideo,
+  FootballHighlight,
   Movie,
   RadioStation,
   Subscriber,
@@ -61,6 +63,7 @@ function SmartTVRoot() {
   const [broadcasts, setBroadcasts] = useState<BroadcastMessage[]>([]);
   const [events, setEvents] = useState<CommunityEvent[]>([]);
   const [companyVideos, setCompanyVideos] = useState<CompanyVideo[]>([]);
+  const [footballHighlights, setFootballHighlights] = useState<FootballHighlight[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readLocalFavorites());
   const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>(() => readLocalHistory());
 
@@ -304,6 +307,26 @@ function SmartTVRoot() {
     return unsubscribe;
   }, [authReady, firebaseUser?.uid, session?.isAdmin, isApprovedViewer]);
 
+  // Subscribe to Firestore YouTube football match highlights
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !session || !isApprovedViewer) {
+      setFootballHighlights([]);
+      return;
+    }
+
+    const unsubscribe = subscribeFootballHighlights(
+      session.isAdmin,
+      (remoteHighlights) => {
+        setFootballHighlights(remoteHighlights);
+      },
+      () => {
+        setFootballHighlights([]);
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, firebaseUser?.uid, session?.isAdmin, isApprovedViewer]);
+
   // Load persisted Firestore favorites for authenticated approved users
   useEffect(() => {
     if (!authReady || !firebaseUser || !isApprovedViewer) return;
@@ -507,6 +530,7 @@ function SmartTVRoot() {
       broadcasts={broadcasts}
       events={events}
       companyVideos={companyVideos}
+      footballHighlights={footballHighlights}
       favoriteIds={favoriteIds}
       watchHistory={watchHistory}
       onToggleFavorite={handleToggleFavorite}

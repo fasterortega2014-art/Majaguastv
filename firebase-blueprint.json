@@ -815,6 +815,105 @@
         }
       },
       "required": ["downloaderCode", "apkDownloadUrl", "apkVersion", "installNote", "updatedBy", "updatedAt"]
+    },
+    "FootballHighlight": {
+      "title": "Football Match Highlight",
+      "description": "YouTube football match summary and goals highlight published by Majaguas.net16 C.A administrators for Smart TV subscribers.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "homeTeam": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "awayTeam": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "score": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "competition": {
+          "type": "string",
+          "enum": [
+            "Liga FUTVE",
+            "Champions League",
+            "LaLiga",
+            "Premier League",
+            "Serie A",
+            "Copa Libertadores",
+            "Eliminatorias / Selecciones",
+            "Mundial",
+            "Fútbol Local / Majaguas",
+            "Otros Torneos"
+          ]
+        },
+        "matchDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "youtubeUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512,
+          "pattern": "^https?://.+"
+        },
+        "youtubeVideoId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_-]{6,20}$"
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "homeTeam",
+        "awayTeam",
+        "score",
+        "competition",
+        "matchDate",
+        "youtubeUrl",
+        "youtubeVideoId",
+        "thumbnailUrl",
+        "notes",
+        "featured",
+        "isActive",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -869,6 +968,10 @@
     "/appSettings/{settingId}": {
       "schema": { "$ref": "#/entities/SeasonalSettings" },
       "description": "Global non-sensitive Smart TV configuration documents ('seasonal' for Christmas mode and 'tvDistribution' for Smart TV Downloader code & APK link)."
+    },
+    "/footballHighlights/{highlightId}": {
+      "schema": { "$ref": "#/entities/FootballHighlight" },
+      "description": "YouTube football match highlights and goal summaries published by Majaguas.net16 C.A administrators for Smart TV viewers."
     }
   }
 }
