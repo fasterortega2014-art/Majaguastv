@@ -36,7 +36,7 @@ export function isSelfLoopApkUrl(rawUrl: string): boolean {
     const isOwnHost = host === 'majaguastv.vercel.app' || (Boolean(currentHost) && host === currentHost);
     if (!isOwnHost) return false;
     const pathname = parsed.pathname.replace(/\/+$/, '').toLowerCase();
-    return pathname === '/apk' || pathname === '/descargar' || pathname === '/api/apk-download';
+    return !pathname.endsWith('.apk');
   } catch {
     return false;
   }

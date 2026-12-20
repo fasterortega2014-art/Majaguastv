@@ -67,7 +67,7 @@ function isSelfRedirectUrl(parsed: URL, reqHost?: string): boolean {
     host === 'majaguastv.vercel.app' || (Boolean(cleanReqHost) && host === cleanReqHost);
   if (!isOwnHost) return false;
   const pathname = parsed.pathname.replace(/\/+$/, '').toLowerCase();
-  return pathname === '/apk' || pathname === '/descargar' || pathname === '/api/apk-download';
+  return !pathname.endsWith('.apk');
 }
 
 function normalizeAndValidateHttpsApkUrl(rawUrl: string, reqHost?: string): string | null {
