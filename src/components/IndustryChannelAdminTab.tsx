@@ -193,7 +193,7 @@ export const IndustryChannelAdminTab: React.FC<IndustryChannelAdminTabProps> = (
         text:
           inputMode === 'upload'
             ? 'Primero sube un video desde tu dispositivo (MP4/WebM) o cambia a "Pegar Enlace".'
-            : 'Pega un enlace de video (YouTube, Facebook, TikTok, Google Drive, .mp4 o .m3u8).',
+            : 'Pega un enlace de video (Instagram Reel, YouTube, Facebook, TikTok, Google Drive, .mp4 o .m3u8).',
       });
       return;
     }
@@ -413,7 +413,7 @@ export const IndustryChannelAdminTab: React.FC<IndustryChannelAdminTabProps> = (
                     : 'Seleccionar video MP4 / WebM / MOV'}
                 </p>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Clips cortos hasta 8 MB directo desde tu equipo. Para videos largos usa &ldquo;Pegar Enlace&rdquo; (YouTube, Facebook o Google Drive).
+                  Videos hasta 25 MB directo desde tu equipo. Para videos más pesados usa &ldquo;Pegar Enlace&rdquo; (Instagram, YouTube, Facebook o Google Drive).
                 </p>
               </div>
             </button>
@@ -439,13 +439,13 @@ export const IndustryChannelAdminTab: React.FC<IndustryChannelAdminTabProps> = (
         ) : (
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-slate-300">
-              Enlace del video (YouTube, Facebook, TikTok, Google Drive, .mp4 o .m3u8)
+              Enlace del video (Instagram Reel, YouTube, Facebook, TikTok, Google Drive, .mp4 o .m3u8)
             </label>
             <input
               type="url"
               value={isUploadedMediaUri(videoUrl) ? '' : videoUrl}
               onChange={(e) => setVideoUrl(e.target.value)}
-              placeholder="https://www.youtube.com/watch?v=... o https://drive.google.com/file/d/..."
+              placeholder="https://www.instagram.com/reel/... o https://www.youtube.com/watch?v=..."
               maxLength={INDUSTRY_VIDEO_LIMITS.URL_MAX}
               className="tv-focus w-full h-10 px-3 rounded-lg bg-[#07110E] border border-amber-200/18 text-xs text-white placeholder:text-slate-500"
             />

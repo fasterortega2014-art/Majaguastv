@@ -234,7 +234,7 @@ export type EventCategory =
   | 'Musica en Vivo'
   | 'Escolar';
 
-export type EventPlatform = 'youtube' | 'facebook' | 'tiktok' | 'direct';
+export type EventPlatform = 'youtube' | 'facebook' | 'tiktok' | 'instagram' | 'direct';
 export type EventStatus = 'live' | 'upcoming' | 'replay';
 
 export const EVENT_CATEGORIES: EventCategory[] = [
@@ -293,7 +293,7 @@ export type CompanyVideoCategory =
   | 'Promociones'
   | 'Tutoriales';
 
-export type CompanyVideoSource = 'uploaded' | 'direct' | 'youtube' | 'facebook' | 'tiktok';
+export type CompanyVideoSource = 'uploaded' | 'direct' | 'youtube' | 'facebook' | 'tiktok' | 'instagram';
 
 export const COMPANY_VIDEO_CATEGORIES: CompanyVideoCategory[] = [
   'Conexiones',

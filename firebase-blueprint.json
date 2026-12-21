@@ -545,7 +545,7 @@
         },
         "platform": {
           "type": "string",
-          "enum": ["youtube", "facebook", "tiktok", "direct"]
+          "enum": ["youtube", "facebook", "tiktok", "instagram", "direct"]
         },
         "coverUrl": {
           "type": "string",
@@ -710,7 +710,7 @@
         },
         "sourceType": {
           "type": "string",
-          "enum": ["uploaded", "direct", "youtube", "facebook", "tiktok"]
+          "enum": ["uploaded", "direct", "youtube", "facebook", "tiktok", "instagram"]
         },
         "coverUrl": {
           "type": "string",
@@ -954,7 +954,7 @@
         },
         "sourceType": {
           "type": "string",
-          "enum": ["uploaded", "direct", "youtube", "facebook", "tiktok"]
+          "enum": ["uploaded", "direct", "youtube", "facebook", "tiktok", "instagram"]
         },
         "coverUrl": {
           "type": "string",

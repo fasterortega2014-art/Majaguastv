@@ -365,7 +365,7 @@ export const CompanyChannelAdminTab: React.FC<CompanyChannelAdminTabProps> = ({
               }`}
             >
               <Link2 className="w-4 h-4 text-amber-300" />
-              Pegar Enlace (YouTube/TikTok/MP4)
+              Pegar Enlace (Instagram/YouTube/MP4)
             </button>
           </div>
         </div>
@@ -386,7 +386,7 @@ export const CompanyChannelAdminTab: React.FC<CompanyChannelAdminTabProps> = ({
                 </p>
                 <p className="text-[11px] text-slate-400">
                   {uploadedFileSummary ||
-                    'MP4, WebM o MOV hasta 8 MB (para videos largos usa YouTube, Facebook, TikTok o enlace MP4).'}
+                    'MP4, WebM o MOV hasta 25 MB (para videos más largos usa Instagram, YouTube, Facebook, TikTok o Google Drive).'}
                 </p>
               </div>
               <button
@@ -426,7 +426,7 @@ export const CompanyChannelAdminTab: React.FC<CompanyChannelAdminTabProps> = ({
         ) : (
           <div className="space-y-1.5">
             <label htmlFor="corp-video-url" className="block text-xs font-semibold text-slate-300">
-              Enlace del video (YouTube, Facebook, TikTok, .mp4 o .m3u8) *
+              Enlace del video (Instagram Reel, YouTube, Facebook, TikTok, .mp4 o .m3u8) *
             </label>
             <input
               id="corp-video-url"

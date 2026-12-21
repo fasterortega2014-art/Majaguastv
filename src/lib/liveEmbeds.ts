@@ -1,6 +1,6 @@
 import type { EventPlatform } from '../types/tv';
 
-export type ResolvedStreamMode = 'iframe' | 'hls_video' | 'tiktok_live';
+export type ResolvedStreamMode = 'iframe' | 'hls_video' | 'tiktok_live' | 'instagram_share';
 
 export interface ResolvedLiveStream {
   platform: EventPlatform;
@@ -226,7 +226,7 @@ export function resolveVodEmbedUrl(
 ): {
   embedUrl: string;
   providerLabel: string;
-  providerId: 'youtube' | 'gdrive' | 'archive' | 'vimeo' | 'dailymotion' | 'facebook';
+  providerId: 'youtube' | 'gdrive' | 'archive' | 'vimeo' | 'dailymotion' | 'facebook' | 'instagram';
 } | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
@@ -297,6 +297,16 @@ export function resolveVodEmbedUrl(
         embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(trimmed)}&show_text=false&autoplay=true`,
         providerLabel: 'Facebook Video',
         providerId: 'facebook',
+      };
+    }
+
+    // 7. Instagram Reels / Posts / IGTV
+    const ig = extractInstagramMedia(trimmed);
+    if (ig) {
+      return {
+        embedUrl: ig.embedUrl,
+        providerLabel: ig.kind === 'reel' ? 'Instagram Reel' : 'Instagram Video',
+        providerId: 'instagram',
       };
     }
   } catch {
@@ -376,17 +386,50 @@ function resolveTikTok(rawUrl: string): { mode: 'iframe' | 'tiktok_live'; embedU
   return null;
 }
 
+/**
+ * Extracts canonical Instagram Reel / Post / IGTV embed info from public Instagram URLs:
+ * - https://www.instagram.com/reel/<SHORTCODE>/
+ * - https://www.instagram.com/reels/<SHORTCODE>/
+ * - https://www.instagram.com/<user>/reel/<SHORTCODE>/
+ * - https://www.instagram.com/p/<SHORTCODE>/
+ * - https://www.instagram.com/tv/<SHORTCODE>/
+ * - https://instagr.am/p/<SHORTCODE>/
+ */
+export function extractInstagramMedia(
+  rawUrl: string
+): { kind: 'reel' | 'p' | 'tv'; shortcode: string; embedUrl: string } | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.replace(/^(www|m)\./, '').toLowerCase();
+    if (host !== 'instagram.com' && host !== 'instagr.am') return null;
+
+    const match = parsed.pathname.match(/\/(reel|reels|p|tv)\/([a-zA-Z0-9_-]{5,30})(?:\/|$)/i);
+    if (!match || !match[2]) return null;
+    const rawKind = match[1].toLowerCase();
+    const kind: 'reel' | 'p' | 'tv' = rawKind === 'reels' ? 'reel' : (rawKind as 'reel' | 'p' | 'tv');
+    const shortcode = match[2];
+    return {
+      kind,
+      shortcode,
+      embedUrl: `https://www.instagram.com/${kind}/${shortcode}/embed/`,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function detectEventPlatform(rawUrl: string): EventPlatform {
   const lower = rawUrl.trim().toLowerCase();
   if (lower.includes('youtube.com') || lower.includes('youtu.be')) return 'youtube';
   if (lower.includes('facebook.com') || lower.includes('fb.watch')) return 'facebook';
   if (lower.includes('tiktok.com')) return 'tiktok';
+  if (lower.includes('instagram.com') || lower.includes('instagr.am')) return 'instagram';
   return 'direct';
 }
 
 export function isSocialLiveUrl(rawUrl: string): boolean {
   const p = detectEventPlatform(rawUrl);
-  return p === 'youtube' || p === 'facebook' || p === 'tiktok';
+  return p === 'youtube' || p === 'facebook' || p === 'tiktok' || p === 'instagram';
 }
 
 export function resolveLiveStream(rawUrl: string): ResolvedLiveStream {
@@ -433,6 +476,28 @@ export function resolveLiveStream(rawUrl: string): ResolvedLiveStream {
         supportsDirectTvEmbed: true,
       };
     }
+  }
+
+  if (platform === 'instagram') {
+    const ig = extractInstagramMedia(trimmed);
+    if (ig) {
+      return {
+        platform: 'instagram',
+        platformLabel: ig.kind === 'reel' ? 'Instagram Reel' : 'Instagram Video',
+        mode: 'iframe',
+        embedUrl: ig.embedUrl,
+        originalUrl: trimmed,
+        supportsDirectTvEmbed: true,
+      };
+    }
+    return {
+      platform: 'instagram',
+      platformLabel: 'Instagram',
+      mode: 'instagram_share',
+      embedUrl: null,
+      originalUrl: trimmed,
+      supportsDirectTvEmbed: true,
+    };
   }
 
   return {

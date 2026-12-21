@@ -698,7 +698,7 @@ export const BroadcastAdminTab: React.FC<BroadcastAdminTabProps> = ({ broadcasts
               </label>
               <span className="text-[11px] text-slate-400">
                 {kind === 'video_spot'
-                  ? 'MP4, WebM o MOV · máx. 8 MB'
+                  ? 'MP4, WebM o MOV · máx. 25 MB'
                   : 'JPG, PNG, WebP o GIF · optimización automática'}
               </span>
             </div>

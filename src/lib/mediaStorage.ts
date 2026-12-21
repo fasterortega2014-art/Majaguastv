@@ -10,10 +10,10 @@ import {
 import { db, auth, handleFirestoreError, OperationType } from './firebase';
 
 export const MEDIA_URI_PREFIX = 'media://';
-export const MEDIA_MAX_VIDEO_BYTES = 8 * 1024 * 1024; // 8 MB (fits <= 19 chunks of 450 KB)
+export const MEDIA_MAX_VIDEO_BYTES = 25 * 1024 * 1024; // 25 MB (fits <= 59 chunks of 450 KB)
 export const MEDIA_MAX_GIF_BYTES = 3 * 1024 * 1024; // 3 MB for animated GIFs
 const RAW_CHUNK_BYTES = 450_000; // 450 KB raw -> ~600 KB base64 (< 660 KB rule limit, < 1 MiB Firestore limit)
-const MAX_CHUNKS = 20;
+const MAX_CHUNKS = 60;
 
 const IDB_NAME = 'majaguas_tv_ad_media_v1';
 const IDB_STORE = 'assets';
@@ -289,14 +289,14 @@ export async function uploadAdMediaFile(
     }
     if (file.size > MEDIA_MAX_VIDEO_BYTES) {
       throw new Error(
-        `El video pesa ${formatBytes(file.size)} y el máximo directo es 8 MB (ideal 10–25 seg). Comprímelo (por ejemplo enviándotelo por WhatsApp) o pega un enlace .mp4.`
+        `El video pesa ${formatBytes(file.size)} y el máximo directo es 25 MB. Comprímelo o cambia a "Pegar Enlace" (Instagram, YouTube, Facebook, TikTok o Google Drive).`
       );
     }
     preparedBlob = file;
   }
 
   if (preparedBlob.size === 0 || preparedBlob.size > MEDIA_MAX_VIDEO_BYTES) {
-    throw new Error('El archivo está vacío o excede el límite permitido de 8 MB.');
+    throw new Error('El archivo está vacío o excede el límite permitido de 25 MB.');
   }
 
   onProgress?.(20, 'Preparando envío seguro...');
@@ -305,7 +305,7 @@ export async function uploadAdMediaFile(
   const chunkCount = Math.ceil(allBytes.length / RAW_CHUNK_BYTES);
 
   if (chunkCount < 1 || chunkCount > MAX_CHUNKS) {
-    throw new Error('El archivo excede el máximo de fragmentos permitidos (8 MB).');
+    throw new Error('El archivo excede el máximo de fragmentos permitidos (25 MB).');
   }
 
   const assetId = `ad_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -496,23 +496,26 @@ export async function resolveMediaUrl(rawUrl: string): Promise<string> {
       const mimeType = String(manifest.mimeType || 'application/octet-stream');
       const chunkCount = Math.max(1, Math.min(MAX_CHUNKS, Number(manifest.chunkCount || 1)));
 
-      const chunkSnaps = await Promise.all(
-        Array.from({ length: chunkCount }, (_, i) =>
-          getDoc(doc(db, 'mediaAssets', assetId, 'chunks', makeChunkId(i)))
-        )
-      );
-
       const byteArrays: Uint8Array[] = [];
       let totalLength = 0;
-      for (const snap of chunkSnaps) {
-        if (!snap.exists()) {
-          return '';
+      const BATCH_SIZE = 6;
+      for (let start = 0; start < chunkCount; start += BATCH_SIZE) {
+        const end = Math.min(start + BATCH_SIZE, chunkCount);
+        const batchSnaps = await Promise.all(
+          Array.from({ length: end - start }, (_, offsetIdx) =>
+            getDoc(doc(db, 'mediaAssets', assetId, 'chunks', makeChunkId(start + offsetIdx)))
+          )
+        );
+        for (const snap of batchSnaps) {
+          if (!snap.exists()) {
+            return '';
+          }
+          const rawData = String(snap.data().data || '');
+          if (!rawData) return '';
+          const decoded = base64ToBytes(rawData);
+          byteArrays.push(decoded);
+          totalLength += decoded.length;
         }
-        const rawData = String(snap.data().data || '');
-        if (!rawData) return '';
-        const decoded = base64ToBytes(rawData);
-        byteArrays.push(decoded);
-        totalLength += decoded.length;
       }
 
       const merged = new Uint8Array(totalLength);

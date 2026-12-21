@@ -18,6 +18,7 @@ import {
   handlePlutoStream,
 } from './server/plutoService.ts';
 import { handleFootballResolve } from './server/footballEmbedService.ts';
+import { handleInstagramResolve } from './server/instagramService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -56,6 +57,11 @@ async function startServer() {
   // Authenticated live football embed unwrapper & direct HLS extractor (Pelota Libre -> native TV sound controls)
   app.get('/api/football-resolve', async (req, res) => {
     await handleFootballResolve(req, res);
+  });
+
+  // Safe Instagram /share/... shortlink resolver for Reels & Posts embeds
+  app.get('/api/instagram-resolve', async (req, res) => {
+    await handleInstagramResolve(req, res);
   });
 
   // Spanish VOD subtitle proxy (SSRF-safe) & automatic Spanish translation
