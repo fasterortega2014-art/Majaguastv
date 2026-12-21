@@ -26,10 +26,12 @@ import {
 import { auth } from '../lib/firebase';
 import { SocialLiveStage } from './SocialLiveStage';
 import {
+  MAX_AUTO_RECONNECT_ATTEMPTS,
   QUALITY_PROFILES,
   applyQualityCapToHls,
   buildOptimizedHlsConfig,
   cycleQualityMode,
+  getReconnectDelayMs,
   useQualityMode,
 } from '../lib/bandwidthManager';
 
@@ -69,6 +71,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [autoplayMuted, setAutoplayMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [streamState, setStreamState] = useState<'loading' | 'playing' | 'error'>('loading');
+  const [reconnecting, setReconnecting] = useState(false);
   const [errorReason, setErrorReason] = useState<string>('');
   const [reloadNonce, setReloadNonce] = useState(0);
   const [qualityMode, setQualityMode] = useQualityMode();
@@ -98,15 +101,65 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     let cancelled = false;
     let tokenRefreshTimer: number | null = null;
+    let reconnectTimer: number | null = null;
+    let stallTimer: number | null = null;
+    let retryCount = 0;
+    let mediaRetryCount = 0;
     let currentIdToken = '';
     let activeCanPlayHandler: (() => void) | null = null;
     let activeErrorHandler: (() => void) | null = null;
 
     setStreamState('loading');
+    setReconnecting(false);
     setErrorReason('');
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+
+    const clearStallTimer = () => {
+      if (stallTimer !== null) {
+        window.clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    };
+
+    const resetRecoveryState = () => {
+      retryCount = 0;
+      mediaRetryCount = 0;
+      clearReconnectTimer();
+      clearStallTimer();
+      setReconnecting(false);
+    };
+
+    const scheduleSilentReconnect = (
+      action: () => void,
+      fallbackErrorMessage: string
+    ) => {
+      if (cancelled) return;
+      clearReconnectTimer();
+      retryCount += 1;
+      if (retryCount > MAX_AUTO_RECONNECT_ATTEMPTS) {
+        setReconnecting(false);
+        setStreamState('error');
+        setErrorReason(fallbackErrorMessage);
+        return;
+      }
+      setReconnecting(true);
+      const delay = getReconnectDelayMs(retryCount);
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        if (!cancelled) action();
+      }, delay);
+    };
 
     const cleanup = () => {
       cancelled = true;
+      clearReconnectTimer();
+      clearStallTimer();
       if (tokenRefreshTimer !== null) {
         window.clearInterval(tokenRefreshTimer);
         tokenRefreshTimer = null;
@@ -119,6 +172,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         video.removeEventListener('error', activeErrorHandler);
         activeErrorHandler = null;
       }
+      video.removeEventListener('waiting', onVideoWaiting);
+      video.removeEventListener('stalled', onVideoWaiting);
+      video.removeEventListener('playing', onVideoPlayingClear);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -127,6 +183,29 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       video.removeAttribute('src');
       video.load();
     };
+
+    // Stall watchdog: gently kicks HLS segment loading if video freezes > 9s on Wi-Fi dips
+    const onVideoWaiting = () => {
+      if (cancelled || video.paused || stallTimer !== null) return;
+      stallTimer = window.setTimeout(() => {
+        stallTimer = null;
+        if (cancelled || video.paused || video.readyState >= 3) return;
+        const hls = hlsRef.current;
+        if (hls) {
+          setReconnecting(true);
+          hls.startLoad();
+        }
+      }, 9_000);
+    };
+
+    const onVideoPlayingClear = () => {
+      if (cancelled) return;
+      resetRecoveryState();
+    };
+
+    video.addEventListener('waiting', onVideoWaiting);
+    video.addEventListener('stalled', onVideoWaiting);
+    video.addEventListener('playing', onVideoPlayingClear);
 
     const url = channel.streamUrl.trim();
     const isHttpMixedContent =
@@ -253,11 +332,26 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (cancelled || !data.fatal) return;
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          scheduleSilentReconnect(() => {
+            if (retryCount <= 3 && hlsRef.current === hls) {
+              hls.startLoad();
+            } else {
+              void startPlutoLivePlayback();
+            }
+          }, 'Señal de Pluto TV temporalmente no disponible.');
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          mediaRetryCount += 1;
+          if (mediaRetryCount > 2) {
+            hls.swapAudioCodec();
+            mediaRetryCount = 0;
+          }
           hls.recoverMediaError();
         } else {
-          setStreamState('error');
-          setErrorReason('Señal de Pluto TV temporalmente no disponible.');
+          scheduleSilentReconnect(
+            () => void startPlutoLivePlayback(),
+            'Señal de Pluto TV temporalmente no disponible.'
+          );
         }
       });
     };
@@ -309,13 +403,25 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             void startHlsPlayback(true, false);
             return;
           }
-          setStreamState('error');
-          setErrorReason('Señal temporalmente inaccesible o fuera de línea.');
+          scheduleSilentReconnect(() => {
+            if (retryCount <= 3 && hlsRef.current === hls) {
+              hls.startLoad();
+            } else {
+              void startHlsPlayback(useProxy, allowProxyFallback);
+            }
+          }, 'Señal temporalmente inaccesible o fuera de línea.');
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          mediaRetryCount += 1;
+          if (mediaRetryCount > 2) {
+            hls.swapAudioCodec();
+            mediaRetryCount = 0;
+          }
           hls.recoverMediaError();
         } else {
-          setStreamState('error');
-          setErrorReason('No se pudo decodificar la señal de video.');
+          scheduleSilentReconnect(
+            () => void startHlsPlayback(useProxy, allowProxyFallback),
+            'No se pudo decodificar la señal de video.'
+          );
         }
       });
     };
@@ -597,6 +703,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 <Volume2 className="w-5 h-5 shrink-0" />
                 <span>Activar Sonido</span>
               </button>
+            )}
+
+            {/* Discreet anti-cut auto-reconnect indicator (no black screen interruption) */}
+            {reconnecting && streamState === 'playing' && (
+              <div
+                aria-live="polite"
+                className="pointer-events-none absolute top-5 left-5 z-20 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-black/78 border border-amber-300/35 text-amber-200 text-xs font-semibold backdrop-blur-md"
+              >
+                <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>Reconectando señal...</span>
+              </div>
             )}
           </>
         )

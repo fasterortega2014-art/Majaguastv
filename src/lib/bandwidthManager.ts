@@ -26,8 +26,8 @@ export const QUALITY_PROFILES: Record<StreamQualityMode, QualityProfile> = {
     description: 'Consumo mínimo de megas con imagen clara. Ideal para datos móviles o Wi-Fi básico.',
     maxHeight: 480,
     maxBitrateBps: 1_200_000,
-    liveBufferSec: 8,
-    vodBufferSec: 14,
+    liveBufferSec: 14,
+    vodBufferSec: 22,
     defaultEstimateBps: 650_000,
   },
   smart: {
@@ -38,8 +38,8 @@ export const QUALITY_PROFILES: Record<StreamQualityMode, QualityProfile> = {
     description: 'Calidad HD nítida ahorrando hasta 50% de megas en TV y teléfonos. Recomendado.',
     maxHeight: 720,
     maxBitrateBps: 2_500_000,
-    liveBufferSec: 12,
-    vodBufferSec: 18,
+    liveBufferSec: 18,
+    vodBufferSec: 30,
     defaultEstimateBps: 1_400_000,
   },
   full: {
@@ -50,11 +50,20 @@ export const QUALITY_PROFILES: Record<StreamQualityMode, QualityProfile> = {
     description: 'Resolución completa 1080p / 4K sin tope de bitrate. Ideal para fibra óptica.',
     maxHeight: 2160,
     maxBitrateBps: Number.POSITIVE_INFINITY,
-    liveBufferSec: 16,
-    vodBufferSec: 24,
+    liveBufferSec: 24,
+    vodBufferSec: 36,
     defaultEstimateBps: 3_500_000,
   },
 };
+
+export const MAX_AUTO_RECONNECT_ATTEMPTS = 5;
+
+const RECONNECT_DELAYS_MS = [1_500, 3_000, 5_000, 8_000, 12_000];
+
+export function getReconnectDelayMs(attempt: number): number {
+  const safeIdx = Math.max(0, Math.min(RECONNECT_DELAYS_MS.length - 1, attempt - 1));
+  return RECONNECT_DELAYS_MS[safeIdx];
+}
 
 export const QUALITY_MODE_ORDER: StreamQualityMode[] = ['eco', 'smart', 'full'];
 
@@ -137,17 +146,39 @@ export function buildOptimizedHlsConfig(
 
   return {
     enableWorker: true,
-    lowLatencyMode: isLive,
+    // Disable aggressive low-latency mode so household Wi-Fi dips never stall playback
+    lowLatencyMode: false,
     capLevelToPlayerSize: true,
     capLevelOnFPSDrop: true,
     startFragPrefetch: false,
     maxBufferLength: isLive ? profile.liveBufferSec : profile.vodBufferSec,
-    maxMaxBufferLength: isLive ? 20 : 30,
-    backBufferLength: isLive ? 8 : 15,
+    maxMaxBufferLength: isLive ? 36 : 48,
+    backBufferLength: isLive ? 10 : 18,
+    maxBufferHole: 0.6,
+    nudgeOffset: 0.2,
+    nudgeMaxRetry: 5,
     abrEwmaDefaultEstimate: profile.defaultEstimateBps,
-    abrBandWidthFactor: 0.88,
-    abrBandWidthUpFactor: 0.65,
-    ...(isLive ? { liveSyncDurationCount: 3 } : {}),
+    abrBandWidthFactor: 0.85,
+    abrBandWidthUpFactor: 0.6,
+    // Resilient network retries absorb transient IPTV/CDN hiccups before surfacing errors
+    manifestLoadingTimeOut: 12_000,
+    manifestLoadingMaxRetry: 4,
+    manifestLoadingRetryDelay: 1_000,
+    manifestLoadingMaxRetryTimeout: 12_000,
+    levelLoadingTimeOut: 12_000,
+    levelLoadingMaxRetry: 4,
+    levelLoadingRetryDelay: 1_000,
+    levelLoadingMaxRetryTimeout: 12_000,
+    fragLoadingTimeOut: 15_000,
+    fragLoadingMaxRetry: 6,
+    fragLoadingRetryDelay: 900,
+    fragLoadingMaxRetryTimeout: 12_000,
+    ...(isLive
+      ? {
+          liveSyncDurationCount: 4,
+          liveMaxLatencyDurationCount: 10,
+        }
+      : {}),
   };
 }
 

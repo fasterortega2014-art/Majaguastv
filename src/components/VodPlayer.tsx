@@ -32,10 +32,12 @@ import {
   type SubtitleSize,
 } from '../lib/subtitles';
 import {
+  MAX_AUTO_RECONNECT_ATTEMPTS,
   QUALITY_PROFILES,
   applyQualityCapToHls,
   buildOptimizedHlsConfig,
   cycleQualityMode,
+  getReconnectDelayMs,
   useQualityMode,
 } from '../lib/bandwidthManager';
 import {
@@ -96,11 +98,13 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
   const [duration, setDuration] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [streamState, setStreamState] = useState<'loading' | 'playing' | 'error'>('loading');
+  const [reconnecting, setReconnecting] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [qualityMode, setQualityMode] = useQualityMode();
   const qualityModeRef = useRef(qualityMode);
   qualityModeRef.current = qualityMode;
+  const lastResumeSecRef = useRef(0);
 
   // Spanish Subtitles State
   const [ccEnabled, setCcEnabled] = useState(true);
@@ -285,16 +289,67 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
 
     let cancelled = false;
     let tokenRefreshTimer: number | null = null;
+    let reconnectTimer: number | null = null;
+    let stallTimer: number | null = null;
+    let retryCount = 0;
+    let mediaRetryCount = 0;
     let currentIdToken = '';
     setStreamState('loading');
+    setReconnecting(false);
     setCurrentTime(0);
     setDuration(0);
     setEmbeddedTracks([]);
     setSelectedEmbeddedIdx(-1);
     setLiveEmbeddedLines([]);
+    lastResumeSecRef.current = 0;
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+
+    const clearStallTimer = () => {
+      if (stallTimer !== null) {
+        window.clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    };
+
+    const onVideoWaiting = () => {
+      if (cancelled || video.paused || stallTimer !== null) return;
+      stallTimer = window.setTimeout(() => {
+        stallTimer = null;
+        if (cancelled || video.paused || video.readyState >= 3) return;
+        const hls = hlsRef.current;
+        if (hls) {
+          setReconnecting(true);
+          hls.startLoad();
+        }
+      }, 10_000);
+    };
+
+    const onVideoPlayingClear = () => {
+      if (cancelled) return;
+      retryCount = 0;
+      mediaRetryCount = 0;
+      clearReconnectTimer();
+      clearStallTimer();
+      setReconnecting(false);
+    };
+
+    video.addEventListener('waiting', onVideoWaiting);
+    video.addEventListener('stalled', onVideoWaiting);
+    video.addEventListener('playing', onVideoPlayingClear);
 
     const cleanup = () => {
       cancelled = true;
+      clearReconnectTimer();
+      clearStallTimer();
+      video.removeEventListener('waiting', onVideoWaiting);
+      video.removeEventListener('stalled', onVideoWaiting);
+      video.removeEventListener('playing', onVideoPlayingClear);
       if (tokenRefreshTimer !== null) {
         window.clearInterval(tokenRefreshTimer);
         tokenRefreshTimer = null;
@@ -363,7 +418,11 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
       }
     };
 
-    const onTimeUpdate = () => setCurrentTime(video.currentTime || 0);
+    const onTimeUpdate = () => {
+      const t = video.currentTime || 0;
+      setCurrentTime(t);
+      if (t > 2) lastResumeSecRef.current = t;
+    };
     const onLoadedMeta = () => {
       setDuration(video.duration || 0);
       syncNativeTextTracks();
@@ -375,6 +434,10 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
 
     const mountHlsSource = (hlsUrl: string, attachPlutoBearer: boolean) => {
       if (cancelled) return;
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
       const hls = new Hls({
         ...buildOptimizedHlsConfig(qualityModeRef.current, 'vod'),
         renderTextTracksNatively: true,
@@ -395,6 +458,13 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (cancelled) return;
         applyQualityCapToHls(hls, qualityModeRef.current);
+        if (lastResumeSecRef.current > 2 && Number.isFinite(lastResumeSecRef.current)) {
+          try {
+            video.currentTime = lastResumeSecRef.current;
+          } catch {
+            // ignore seek error before buffer ready
+          }
+        }
         tryAutoplay();
       });
       hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_evt, data) => {
@@ -421,8 +491,32 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (cancelled || !data.fatal) return;
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          mediaRetryCount += 1;
+          if (mediaRetryCount > 2) {
+            hls.swapAudioCodec();
+            mediaRetryCount = 0;
+          }
           hls.recoverMediaError();
+        } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          clearReconnectTimer();
+          retryCount += 1;
+          if (retryCount > MAX_AUTO_RECONNECT_ATTEMPTS) {
+            setReconnecting(false);
+            setStreamState('error');
+            return;
+          }
+          setReconnecting(true);
+          reconnectTimer = window.setTimeout(() => {
+            reconnectTimer = null;
+            if (cancelled) return;
+            if (retryCount <= 3 && hlsRef.current === hls) {
+              hls.startLoad(lastResumeSecRef.current > 2 ? lastResumeSecRef.current : -1);
+            } else {
+              mountHlsSource(hlsUrl, attachPlutoBearer);
+            }
+          }, getReconnectDelayMs(retryCount));
         } else {
+          setReconnecting(false);
           setStreamState('error');
         }
       });
@@ -890,6 +984,16 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
                 <Volume2 className="w-5 h-5" />
                 <span>Activar Sonido</span>
               </button>
+            )}
+            {/* Discreet auto-reconnect indicator */}
+            {reconnecting && streamState === 'playing' && (
+              <div
+                aria-live="polite"
+                className="pointer-events-none absolute top-5 left-5 z-20 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-black/78 border border-amber-300/35 text-amber-200 text-xs font-semibold backdrop-blur-md"
+              >
+                <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>Reconectando película...</span>
+              </div>
             )}
           </>
         )
