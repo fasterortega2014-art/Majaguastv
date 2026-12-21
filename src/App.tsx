@@ -13,6 +13,7 @@ import {
   subscribeCommunityEvents,
   subscribeCompanyVideos,
   subscribeFootballHighlights,
+  subscribeIndustryVideos,
   subscribeMovies,
   subscribeRadios,
   subscribeSubscriberForUid,
@@ -33,6 +34,7 @@ import type {
   CommunityEvent,
   CompanyVideo,
   FootballHighlight,
+  IndustryVideo,
   Movie,
   RadioStation,
   Subscriber,
@@ -63,6 +65,7 @@ function SmartTVRoot() {
   const [broadcasts, setBroadcasts] = useState<BroadcastMessage[]>([]);
   const [events, setEvents] = useState<CommunityEvent[]>([]);
   const [companyVideos, setCompanyVideos] = useState<CompanyVideo[]>([]);
+  const [industryVideos, setIndustryVideos] = useState<IndustryVideo[]>([]);
   const [footballHighlights, setFootballHighlights] = useState<FootballHighlight[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readLocalFavorites());
   const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>(() => readLocalHistory());
@@ -307,6 +310,26 @@ function SmartTVRoot() {
     return unsubscribe;
   }, [authReady, firebaseUser?.uid, session?.isAdmin, isApprovedViewer]);
 
+  // Subscribe to Firestore TV Industria Majaguas videos
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !session || !isApprovedViewer) {
+      setIndustryVideos([]);
+      return;
+    }
+
+    const unsubscribe = subscribeIndustryVideos(
+      session.isAdmin,
+      (remoteVideos) => {
+        setIndustryVideos(remoteVideos);
+      },
+      () => {
+        setIndustryVideos([]);
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, firebaseUser?.uid, session?.isAdmin, isApprovedViewer]);
+
   // Subscribe to Firestore YouTube football match highlights
   useEffect(() => {
     if (!authReady || !firebaseUser || !session || !isApprovedViewer) {
@@ -530,6 +553,7 @@ function SmartTVRoot() {
       broadcasts={broadcasts}
       events={events}
       companyVideos={companyVideos}
+      industryVideos={industryVideos}
       footballHighlights={footballHighlights}
       favoriteIds={favoriteIds}
       watchHistory={watchHistory}

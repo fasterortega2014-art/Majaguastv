@@ -29,6 +29,7 @@ import {
   Check,
   ExternalLink,
   Trophy,
+  Factory,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -42,6 +43,7 @@ import {
   type CommunityEvent,
   type CompanyVideo,
   type FootballHighlight,
+  type IndustryVideo,
   type Movie,
   type MovieGenre,
   type MovieLanguage,
@@ -55,6 +57,7 @@ import { BroadcastAdminTab } from './BroadcastAdminTab';
 import { RadioAdminTab } from './RadioAdminTab';
 import { EventsAdminTab } from './EventsAdminTab';
 import { CompanyChannelAdminTab } from './CompanyChannelAdminTab';
+import { IndustryChannelAdminTab } from './IndustryChannelAdminTab';
 import { FootballAdminTab } from './FootballAdminTab';
 import { MoviePosterArtwork, isGenericPlaceholderPoster } from './MoviePosterArtwork';
 import {
@@ -128,6 +131,7 @@ interface AdminPanelProps {
   broadcasts: BroadcastMessage[];
   events: CommunityEvent[];
   companyVideos: CompanyVideo[];
+  industryVideos: IndustryVideo[];
   footballHighlights: FootballHighlight[];
   initialTab?: AdminTab;
 }
@@ -138,6 +142,7 @@ export type AdminTab =
   | 'football'
   | 'movies'
   | 'company'
+  | 'industry'
   | 'events'
   | 'radios'
   | 'broadcasts'
@@ -164,6 +169,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   broadcasts,
   events,
   companyVideos,
+  industryVideos,
   footballHighlights,
   initialTab,
 }) => {
@@ -1426,6 +1432,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('industry')}
+          className={`tv-focus px-3.5 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'industry'
+              ? 'bg-[#6BBF1A] text-[#071104] font-semibold'
+              : 'text-slate-200 hover:bg-white/8 hover:text-white'
+          }`}
+        >
+          <Factory className="w-4 h-4 shrink-0" />
+          TV Industria
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('events')}
           className={`tv-focus px-3.5 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'events'
@@ -2036,6 +2054,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* TAB 4D: CANAL 16 MAJAGUAS.NET16 CORPORATE CHANNEL */}
       {activeTab === 'company' && (
         <CompanyChannelAdminTab videos={companyVideos} onBanner={setBanner} />
+      )}
+
+      {/* TAB 4D-2: TV INDUSTRIA MAJAGUAS (ADMIN-ONLY UPLOADS) */}
+      {activeTab === 'industry' && (
+        <IndustryChannelAdminTab videos={industryVideos} onBanner={setBanner} />
       )}
 
       {/* TAB 4E: FOOTBALL MATCH HIGHLIGHTS (YOUTUBE) */}

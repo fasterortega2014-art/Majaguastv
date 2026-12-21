@@ -38,6 +38,7 @@ import {
   Radio,
   UserCircle,
   Building2,
+  Factory,
   Home,
   Download,
 } from 'lucide-react';
@@ -51,6 +52,7 @@ import {
   type CommunityEvent,
   type CompanyVideo,
   type FootballHighlight,
+  type IndustryVideo,
   type Movie,
   type MovieGenre,
   type RadioStation,
@@ -67,6 +69,7 @@ import { AdminPanel, type AdminTab } from './AdminPanel';
 import { RadioSection } from './RadioSection';
 import { CommunityEventsSection } from './CommunityEventsSection';
 import { CompanyChannelSection } from './CompanyChannelSection';
+import { IndustryChannelSection } from './IndustryChannelSection';
 import { FootballHighlightsSection } from './FootballHighlightsSection';
 import { HomeHubSection } from './HomeHubSection';
 import { MajaguasLogo } from './MajaguasLogo';
@@ -86,6 +89,7 @@ type NavSection =
   | 'home'
   | 'live'
   | 'company'
+  | 'industry'
   | 'events'
   | 'football'
   | 'movies'
@@ -110,6 +114,7 @@ const NAV_SECTION_META: Record<
   home: { Icon: Home, colorClass: 'text-[#85E62E]' },
   live: { Icon: Tv, colorClass: 'text-emerald-300' },
   company: { Icon: Building2, colorClass: 'text-teal-300' },
+  industry: { Icon: Factory, colorClass: 'text-amber-300' },
   events: { Icon: Video, colorClass: 'text-rose-400' },
   football: { Icon: Trophy, colorClass: 'text-[#85E62E]' },
   movies: { Icon: Clapperboard, colorClass: 'text-violet-400' },
@@ -164,6 +169,7 @@ interface SmartTVAppProps {
   broadcasts: BroadcastMessage[];
   events: CommunityEvent[];
   companyVideos: CompanyVideo[];
+  industryVideos: IndustryVideo[];
   footballHighlights: FootballHighlight[];
   favoriteIds: string[];
   watchHistory: WatchHistoryItem[];
@@ -203,6 +209,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   broadcasts,
   events,
   companyVideos,
+  industryVideos,
   footballHighlights,
   favoriteIds,
   watchHistory,
@@ -227,6 +234,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const [movieSearch, setMovieSearch] = useState('');
   const [activeMovieId, setActiveMovieId] = useState<string | null>(null);
   const [selectedCompanyVideoId, setSelectedCompanyVideoId] = useState<string | null>(null);
+  const [selectedIndustryVideoId, setSelectedIndustryVideoId] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedFootballId, setSelectedFootballId] = useState<string | null>(null);
   const [selectedRadioId, setSelectedRadioId] = useState<string | null>(null);
@@ -285,6 +293,11 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
   const playableCompanyVideos = useMemo(
     () => companyVideos.filter((v) => v.isActive),
     [companyVideos]
+  );
+
+  const playableIndustryVideos = useMemo(
+    () => industryVideos.filter((v) => v.isActive),
+    [industryVideos]
   );
 
   const hasLiveCommunityEvent = useMemo(
@@ -826,6 +839,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         { id: 'home', label: 'Inicio' },
         { id: 'live', label: 'En Vivo' },
         { id: 'company', label: 'Canal 16' },
+        { id: 'industry', label: 'TV Industria' },
         { id: 'events', label: 'Eventos' },
         { id: 'football', label: 'Fútbol' },
         { id: 'movies', label: 'Películas' },
@@ -837,6 +851,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         { id: 'home', label: 'Inicio' },
         { id: 'live', label: 'En Vivo' },
         { id: 'company', label: 'Canal 16' },
+        { id: 'industry', label: 'TV Industria' },
         { id: 'events', label: 'Eventos' },
         { id: 'football', label: 'Fútbol' },
         { id: 'movies', label: 'Películas' },
@@ -1353,6 +1368,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               favoriteIds={favoriteIds}
               watchHistory={watchHistory}
               companyVideos={playableCompanyVideos}
+              industryVideos={playableIndustryVideos}
               events={playableEvents}
               footballHighlights={playableFootballHighlights}
               movies={playableMovies}
@@ -1370,6 +1386,11 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               onOpenCompanyVideo={(videoId) => {
                 setSelectedCompanyVideoId(videoId || null);
                 setSection('company');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onOpenIndustryVideo={(videoId) => {
+                setSelectedIndustryVideoId(videoId || null);
+                setSection('industry');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               onOpenEvent={(eventId) => {
@@ -2099,6 +2120,19 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
             />
           )}
 
+          {/* VIEW 4D-2: TV INDUSTRIA MAJAGUAS */}
+          {section === 'industry' && (
+            <IndustryChannelSection
+              videos={playableIndustryVideos}
+              isAdmin={session.isAdmin}
+              initialVideoId={selectedIndustryVideoId}
+              onOpenAdminUpload={() => {
+                setAdminInitialTab('industry');
+                setSection('admin');
+              }}
+            />
+          )}
+
           {/* VIEW 4E: FOOTBALL MATCH HIGHLIGHTS (FULL-SCREEN IN-APP VIDEO PLAYER) */}
           {section === 'football' && (
             <FootballHighlightsSection
@@ -2126,6 +2160,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
               broadcasts={broadcasts}
               events={events}
               companyVideos={companyVideos}
+              industryVideos={industryVideos}
               footballHighlights={footballHighlights}
               initialTab={adminInitialTab}
             />

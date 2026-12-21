@@ -916,6 +916,84 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "IndustryVideo": {
+      "title": "TV Industria Majaguas Video",
+      "description": "Industrial production process, informative updates, quality/safety, machinery, and community video broadcast on TV Industria Majaguas.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Proceso Productivo",
+            "Informativos",
+            "Calidad y Seguridad",
+            "Maquinaria",
+            "Comunidad",
+            "Capacitacion"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "area": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "videoUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 512,
+          "pattern": "^(https?://.+|media://[a-zA-Z0-9_-]{3,80})$"
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["uploaded", "direct", "youtube", "facebook", "tiktok"]
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "category",
+        "description",
+        "area",
+        "videoUrl",
+        "sourceType",
+        "coverUrl",
+        "sortOrder",
+        "isActive",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -954,6 +1032,10 @@
     "/companyVideos/{videoId}": {
       "schema": { "$ref": "#/entities/CompanyVideo" },
       "description": "Official Majaguas.net16 C.A corporate channel playlist featuring field installations, fiber connections, and informative ISP videos."
+    },
+    "/industryVideos/{videoId}": {
+      "schema": { "$ref": "#/entities/IndustryVideo" },
+      "description": "TV Industria Majaguas dedicated partner channel playlist showcasing industrial production processes, machinery, quality/safety, and informative videos."
     },
     "/subscribers/{subscriberId}": {
       "schema": { "$ref": "#/entities/Subscriber" },

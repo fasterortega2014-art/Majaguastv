@@ -30,6 +30,8 @@ import {
   RADIO_LIMITS,
   EVENT_LIMITS,
   COMPANY_VIDEO_LIMITS,
+  INDUSTRY_VIDEO_CATEGORIES,
+  INDUSTRY_VIDEO_LIMITS,
   FOOTBALL_HIGHLIGHT_LIMITS,
   type Channel,
   type Movie,
@@ -55,6 +57,8 @@ import {
   type CompanyVideo,
   type CompanyVideoCategory,
   type CompanyVideoSource,
+  type IndustryVideo,
+  type IndustryVideoCategory,
   type FootballCompetition,
   type FootballHighlight,
 } from '../types/tv';
@@ -1505,6 +1509,166 @@ export async function removeCompanyVideo(videoId: string, existingVideoUrl?: str
   const path = `companyVideos/${videoId}`;
   try {
     await deleteDoc(doc(db, 'companyVideos', videoId));
+    if (existingVideoUrl && isUploadedMediaUri(existingVideoUrl)) {
+      await deleteUploadedMediaAsset(existingVideoUrl).catch(() => {});
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ============================================================
+// TV Industria Majaguas Videos (/industryVideos/{videoId})
+// Production Processes, Machinery, Quality & Informative Channel
+// ============================================================
+export interface IndustryVideoInput {
+  title: string;
+  category: IndustryVideoCategory;
+  description: string;
+  area: string;
+  videoUrl: string;
+  coverUrl: string;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+function normalizeIndustryVideoPayload(input: IndustryVideoInput) {
+  const safeTitle = input.title.trim().slice(0, INDUSTRY_VIDEO_LIMITS.TITLE_MAX);
+  const safeArea = input.area.trim().slice(0, INDUSTRY_VIDEO_LIMITS.AREA_MAX);
+  const safeDesc = input.description.trim().slice(0, INDUSTRY_VIDEO_LIMITS.DESCRIPTION_MAX);
+  const safeUrl = input.videoUrl.trim().slice(0, INDUSTRY_VIDEO_LIMITS.URL_MAX);
+  const safeCover = input.coverUrl.trim().slice(0, INDUSTRY_VIDEO_LIMITS.URL_MAX);
+  const safeSort = Math.max(0, Math.min(9999, Math.round(Number(input.sortOrder) || 0)));
+  const safeCategory: IndustryVideoCategory = INDUSTRY_VIDEO_CATEGORIES.includes(input.category)
+    ? input.category
+    : 'Proceso Productivo';
+
+  if (!safeTitle) {
+    throw new Error('Ingresa un título para el video de TV Industria Majaguas.');
+  }
+  const uploaded = isUploadedMediaUri(safeUrl);
+  if (!uploaded && !SCHEMA_LIMITS.STREAM_URL_REGEX.test(safeUrl)) {
+    throw new Error(
+      'Sube un video desde tu dispositivo o pega un enlace válido (YouTube, Facebook, TikTok, .mp4 o .m3u8).'
+    );
+  }
+  if (
+    safeCover &&
+    !safeCover.startsWith('/') &&
+    !isUploadedMediaUri(safeCover) &&
+    !SCHEMA_LIMITS.STREAM_URL_REGEX.test(safeCover)
+  ) {
+    throw new Error('La portada debe comenzar por https:// o ser una imagen subida.');
+  }
+
+  const sourceType: CompanyVideoSource = uploaded ? 'uploaded' : detectEventPlatform(safeUrl);
+
+  return {
+    title: safeTitle,
+    category: safeCategory,
+    description: safeDesc,
+    area: safeArea,
+    videoUrl: safeUrl,
+    sourceType,
+    coverUrl: safeCover,
+    sortOrder: safeSort,
+    isActive: Boolean(input.isActive),
+  };
+}
+
+export function subscribeIndustryVideos(
+  isAdminView: boolean,
+  onData: (videos: IndustryVideo[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'industryVideos';
+  const q = isAdminView
+    ? query(collection(db, path), limit(80))
+    : query(collection(db, path), where('isActive', '==', true), limit(60));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: IndustryVideo[] = snapshot.docs
+        .map((d) => {
+          const data = d.data();
+          const updatedAtVal = data.updatedAt as { toMillis?: () => number } | null | undefined;
+          const updatedAtMs =
+            typeof updatedAtVal?.toMillis === 'function' ? updatedAtVal.toMillis() : Date.now();
+          return {
+            id: d.id,
+            title: String(data.title || ''),
+            category: INDUSTRY_VIDEO_CATEGORIES.includes(data.category as IndustryVideoCategory)
+              ? (data.category as IndustryVideoCategory)
+              : 'Proceso Productivo',
+            description: String(data.description || ''),
+            area: String(data.area || ''),
+            videoUrl: String(data.videoUrl || ''),
+            sourceType: (data.sourceType as CompanyVideoSource) || 'direct',
+            coverUrl: String(data.coverUrl || ''),
+            sortOrder: Number(data.sortOrder || 0),
+            isActive: Boolean(data.isActive),
+            createdBy: String(data.createdBy || ''),
+            updatedAtMs,
+          };
+        })
+        .sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function createIndustryVideo(input: IndustryVideoInput): Promise<string> {
+  const adminUid = auth.currentUser?.uid;
+  if (!adminUid) {
+    throw new Error('Debes iniciar sesión como administrador.');
+  }
+  const id = sanitizeId(`ind_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `industryVideos/${id}`;
+  const payload = normalizeIndustryVideoPayload(input);
+  try {
+    await setDoc(doc(db, 'industryVideos', id), {
+      ...payload,
+      createdBy: adminUid.slice(0, 128),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateIndustryVideo(
+  videoId: string,
+  input: IndustryVideoInput
+): Promise<void> {
+  const path = `industryVideos/${videoId}`;
+  const payload = normalizeIndustryVideoPayload(input);
+  try {
+    await updateDoc(doc(db, 'industryVideos', videoId), {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeIndustryVideo(
+  videoId: string,
+  existingVideoUrl?: string
+): Promise<void> {
+  const path = `industryVideos/${videoId}`;
+  try {
+    await deleteDoc(doc(db, 'industryVideos', videoId));
     if (existingVideoUrl && isUploadedMediaUri(existingVideoUrl)) {
       await deleteUploadedMediaAsset(existingVideoUrl).catch(() => {});
     }

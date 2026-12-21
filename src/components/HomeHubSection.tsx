@@ -16,6 +16,7 @@ import {
   MonitorPlay,
   Music,
   Trophy,
+  Factory,
 } from 'lucide-react';
 import {
   PLAN_RANK,
@@ -23,6 +24,7 @@ import {
   type CommunityEvent,
   type CompanyVideo,
   type FootballHighlight,
+  type IndustryVideo,
   type Movie,
   type PlanTier,
   type RadioStation,
@@ -43,6 +45,7 @@ interface HomeHubSectionProps {
   favoriteIds: string[];
   watchHistory: WatchHistoryItem[];
   companyVideos: CompanyVideo[];
+  industryVideos: IndustryVideo[];
   events: CommunityEvent[];
   footballHighlights: FootballHighlight[];
   movies: Movie[];
@@ -51,6 +54,7 @@ interface HomeHubSectionProps {
   onOpenLiveTv: () => void;
   onOpenGuide: () => void;
   onOpenCompanyVideo: (videoId?: string) => void;
+  onOpenIndustryVideo: (videoId?: string) => void;
   onOpenEvent: (eventId?: string) => void;
   onOpenFootball: (highlightId?: string) => void;
   onOpenMovie: (movieId?: string) => void;
@@ -159,6 +163,7 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
   favoriteIds,
   watchHistory,
   companyVideos,
+  industryVideos,
   events,
   footballHighlights,
   movies,
@@ -167,6 +172,7 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
   onOpenLiveTv,
   onOpenGuide,
   onOpenCompanyVideo,
+  onOpenIndustryVideo,
   onOpenEvent,
   onOpenFootball,
   onOpenMovie,
@@ -177,6 +183,7 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
   const holidayRailRef = useRef<HTMLDivElement | null>(null);
   const channelsRailRef = useRef<HTMLDivElement | null>(null);
   const companyRailRef = useRef<HTMLDivElement | null>(null);
+  const industryRailRef = useRef<HTMLDivElement | null>(null);
   const eventsRailRef = useRef<HTMLDivElement | null>(null);
   const footballRailRef = useRef<HTMLDivElement | null>(null);
   const moviesRailRef = useRef<HTMLDivElement | null>(null);
@@ -678,6 +685,65 @@ export const HomeHubSection: React.FC<HomeHubSectionProps> = ({
                       </p>
                     </div>
                     <span className="w-8 h-8 rounded-lg bg-[#6BBF1A] text-[#061104] flex items-center justify-center shrink-0">
+                      <Play className="w-4 h-4 fill-current" />
+                    </span>
+                  </div>
+                </div>
+                {vid.description && (
+                  <div className="px-3.5 py-2.5">
+                    <p className="text-xs text-slate-300/85 line-clamp-1">{vid.description}</p>
+                  </div>
+                )}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* RAIL 2B: TV INDUSTRIA MAJAGUAS */}
+      {industryVideos.length > 0 && (
+        <section className="space-y-3.5">
+          <RailHeader
+            title="TV Industria Majaguas"
+            subtitle="Proceso productivo, maquinaria, calidad e informativos de nuestra industria"
+            icon={Factory}
+            iconColorClass="text-amber-300"
+            actionLabel="Abrir TV Industria"
+            onAction={() => onOpenIndustryVideo()}
+            onScrollLeft={() => scrollRail(industryRailRef, -1)}
+            onScrollRight={() => scrollRail(industryRailRef, 1)}
+          />
+
+          <div
+            ref={industryRailRef}
+            className="flex gap-4 overflow-x-auto tv-scroll py-2 px-1 -mx-1 scroll-smooth"
+          >
+            {industryVideos.slice(0, 12).map((vid) => (
+              <button
+                key={vid.id}
+                type="button"
+                onClick={() => onOpenIndustryVideo(vid.id)}
+                className="tv-focus group w-[270px] sm:w-[295px] shrink-0 rounded-xl overflow-hidden bg-[#0D1B16]/92 border border-amber-200/18 hover:border-amber-300/65 text-left transition-all cursor-pointer flex flex-col"
+              >
+                <div className="relative aspect-video w-full overflow-hidden bg-[#07110E]">
+                  <ResolvedCoverImage
+                    src={vid.coverUrl}
+                    fallback={ARTWORK_ASSETS.centralAzucareroMajaguas}
+                    alt={vid.title}
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#06100C]/92 via-black/25 to-transparent" />
+                  <div className="absolute bottom-2.5 inset-x-3 flex items-end justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-medium text-amber-300 truncate">
+                        {vid.category}
+                        {vid.area ? ` · ${vid.area}` : ''}
+                      </p>
+                      <p className="font-display text-sm font-bold text-white truncate leading-snug">
+                        {vid.title}
+                      </p>
+                    </div>
+                    <span className="w-8 h-8 rounded-lg bg-amber-400 text-[#120C02] flex items-center justify-center shrink-0">
                       <Play className="w-4 h-4 fill-current" />
                     </span>
                   </div>

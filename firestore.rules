@@ -315,6 +315,36 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidIndustryVideo(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'description', 'area', 'videoUrl',
+          'sourceType', 'coverUrl', 'sortOrder', 'isActive',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'category', 'description', 'area', 'videoUrl',
+          'sourceType', 'coverUrl', 'sortOrder', 'isActive',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 90
+        && data.category in [
+          'Proceso Productivo', 'Informativos', 'Calidad y Seguridad',
+          'Maquinaria', 'Comunidad', 'Capacitacion'
+        ]
+        && data.description is string && data.description.size() <= 300
+        && data.area is string && data.area.size() <= 64
+        && data.videoUrl is string && data.videoUrl.size() >= 8 && data.videoUrl.size() <= 512
+        && data.videoUrl.matches('^(https?://.+|media://[a-zA-Z0-9_\\-]{3,80})$')
+        && data.sourceType in ['uploaded', 'direct', 'youtube', 'facebook', 'tiktok']
+        && data.coverUrl is string && data.coverUrl.size() <= 512
+        && (data.coverUrl == '' || data.coverUrl.matches('^(/|https?://|media://).+'))
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 9999
+        && data.isActive is bool
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidMediaAsset(data) {
       return data.keys().hasAll([
           'fileName', 'mimeType', 'mediaKind', 'byteSize',
@@ -683,6 +713,40 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'category', 'description', 'sector', 'videoUrl',
+          'sourceType', 'coverUrl', 'sortOrder', 'isActive', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(videoId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /industryVideos/{videoId} (TV Industria Majaguas)
+    // ---------------------------------------------------------
+    match /industryVideos/{videoId} {
+      allow get: if isSignedIn()
+        && isValidId(videoId)
+        && (existing().isActive == true || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().isActive == true || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(videoId)
+        && isValidIndustryVideo(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(videoId)
+        && isValidIndustryVideo(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'description', 'area', 'videoUrl',
           'sourceType', 'coverUrl', 'sortOrder', 'isActive', 'updatedAt'
         ])
         && isAdmin();

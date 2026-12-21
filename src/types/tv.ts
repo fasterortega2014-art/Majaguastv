@@ -325,6 +325,45 @@ export const COMPANY_VIDEO_LIMITS = {
   URL_MAX: 512,
 } as const;
 
+export type IndustryVideoCategory =
+  | 'Proceso Productivo'
+  | 'Informativos'
+  | 'Calidad y Seguridad'
+  | 'Maquinaria'
+  | 'Comunidad'
+  | 'Capacitacion';
+
+export const INDUSTRY_VIDEO_CATEGORIES: IndustryVideoCategory[] = [
+  'Proceso Productivo',
+  'Informativos',
+  'Calidad y Seguridad',
+  'Maquinaria',
+  'Comunidad',
+  'Capacitacion',
+];
+
+export interface IndustryVideo {
+  id: string;
+  title: string;
+  category: IndustryVideoCategory;
+  description: string;
+  area: string;
+  videoUrl: string;
+  sourceType: CompanyVideoSource;
+  coverUrl: string;
+  sortOrder: number;
+  isActive: boolean;
+  createdBy: string;
+  updatedAtMs: number;
+}
+
+export const INDUSTRY_VIDEO_LIMITS = {
+  TITLE_MAX: 90,
+  AREA_MAX: 64,
+  DESCRIPTION_MAX: 300,
+  URL_MAX: 512,
+} as const;
+
 export type FootballCompetition =
   | 'Liga FUTVE'
   | 'Champions League'
