@@ -18,7 +18,11 @@ import {
 import type { Channel, PlanTier } from '../types/tv';
 import { PLAN_RANK } from '../types/tv';
 import { BRAND_LOGO_PATH, getChannelLlaneroScene } from '../lib/defaultChannels';
-import { isSocialLiveUrl } from '../lib/liveEmbeds';
+import {
+  extractPlutoQuickStreamParams,
+  isPlutoTvUrl,
+  isSocialLiveUrl,
+} from '../lib/liveEmbeds';
 import { auth } from '../lib/firebase';
 import { SocialLiveStage } from './SocialLiveStage';
 import {
@@ -73,6 +77,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const isLocked = channel ? PLAN_RANK[viewerPlan] < PLAN_RANK[channel.minPlan] : false;
   const isSocialChannel = channel ? isSocialLiveUrl(channel.streamUrl) : false;
+  const isPlutoChannel = channel ? isPlutoTvUrl(channel.streamUrl) : false;
 
   // Attach HLS.js or native video stream (skipped when channel uses YouTube / Facebook / TikTok embed)
   useEffect(() => {
@@ -128,7 +133,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       url.toLowerCase().startsWith('http://') &&
       typeof window !== 'undefined' &&
       window.location.protocol === 'https:';
-    const isHlsUrl = url.toLowerCase().includes('.m3u8') || isHttpMixedContent;
+    const isHlsUrl = isPlutoChannel || url.toLowerCase().includes('.m3u8') || isHttpMixedContent;
 
     const tryAutoplay = () => {
       if (cancelled) return;
@@ -167,6 +172,96 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const buildProxiedHlsUrl = (targetUrl: string) =>
       `/api/hls-proxy?cid=${encodeURIComponent(channel.id)}&url=${encodeURIComponent(targetUrl)}`;
 
+    const ensureFreshBearerToken = async (): Promise<boolean> => {
+      try {
+        currentIdToken = (await auth.currentUser?.getIdToken()) || '';
+      } catch {
+        currentIdToken = '';
+      }
+      if (cancelled) return false;
+      if (!currentIdToken) {
+        setStreamState('error');
+        setErrorReason('Inicia sesión nuevamente para reproducir esta señal protegida.');
+        return false;
+      }
+      if (tokenRefreshTimer === null) {
+        tokenRefreshTimer = window.setInterval(() => {
+          void auth.currentUser
+            ?.getIdToken()
+            .then((fresh) => {
+              if (fresh) currentIdToken = fresh;
+            })
+            .catch(() => {});
+        }, 40 * 60_000);
+      }
+      return true;
+    };
+
+    const startPlutoLivePlayback = async () => {
+      if (cancelled) return;
+      const authed = await ensureFreshBearerToken();
+      if (!authed || cancelled) return;
+
+      let sourceUrl = '';
+      const quick = extractPlutoQuickStreamParams(url);
+      if (quick) {
+        sourceUrl = `/api/pluto-stream?kind=${quick.kind}&id=${encodeURIComponent(quick.id)}&region=${quick.region}`;
+      } else {
+        try {
+          const res = await fetch(`/api/pluto-resolve?url=${encodeURIComponent(url)}`, {
+            headers: { Authorization: `Bearer ${currentIdToken}` },
+          });
+          const data = (await res.json()) as { ok?: boolean; proxyM3u8Url?: string };
+          if (cancelled) return;
+          if (!res.ok || !data.ok || !data.proxyM3u8Url) {
+            setStreamState('error');
+            setErrorReason('No se pudo conectar con este canal de Pluto TV en este momento.');
+            return;
+          }
+          sourceUrl = data.proxyM3u8Url;
+        } catch {
+          if (!cancelled) {
+            setStreamState('error');
+            setErrorReason('No se pudo conectar con Pluto TV. Reintenta en unos segundos.');
+          }
+          return;
+        }
+      }
+
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+
+      const hls = new Hls({
+        ...buildOptimizedHlsConfig(qualityModeRef.current, 'live'),
+        xhrSetup: (xhr: XMLHttpRequest, requestUrl: string) => {
+          if (requestUrl.includes('/api/pluto-stream') && currentIdToken) {
+            xhr.setRequestHeader('Authorization', `Bearer ${currentIdToken}`);
+          }
+        },
+      });
+      hlsRef.current = hls;
+      hls.loadSource(sourceUrl);
+      hls.attachMedia(video);
+
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (cancelled) return;
+        applyQualityCapToHls(hls, qualityModeRef.current);
+        tryAutoplay();
+      });
+
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (cancelled || !data.fatal) return;
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls.recoverMediaError();
+        } else {
+          setStreamState('error');
+          setErrorReason('Señal de Pluto TV temporalmente no disponible.');
+        }
+      });
+    };
+
     const startHlsPlayback = async (useProxy: boolean, allowProxyFallback: boolean) => {
       if (cancelled) return;
 
@@ -176,27 +271,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
 
       if (useProxy) {
-        try {
-          currentIdToken = (await auth.currentUser?.getIdToken()) || '';
-        } catch {
-          currentIdToken = '';
-        }
-        if (cancelled) return;
-        if (!currentIdToken) {
-          setStreamState('error');
-          setErrorReason('Inicia sesión nuevamente para reproducir esta señal protegida.');
-          return;
-        }
-        if (tokenRefreshTimer === null) {
-          tokenRefreshTimer = window.setInterval(() => {
-            void auth.currentUser
-              ?.getIdToken()
-              .then((fresh) => {
-                if (fresh) currentIdToken = fresh;
-              })
-              .catch(() => {});
-          }, 40 * 60_000);
-        }
+        const authed = await ensureFreshBearerToken();
+        if (!authed || cancelled) return;
       }
 
       const baseConfig = buildOptimizedHlsConfig(qualityModeRef.current, 'live');
@@ -244,7 +320,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       });
     };
 
-    if (isHlsUrl && Hls.isSupported()) {
+    if (isPlutoChannel && Hls.isSupported()) {
+      void startPlutoLivePlayback();
+    } else if (isHlsUrl && Hls.isSupported()) {
       void startHlsPlayback(isHttpMixedContent, !isHttpMixedContent);
     } else {
       video.src = url;
@@ -259,7 +337,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
 
     return cleanup;
-  }, [channel?.id, channel?.streamUrl, isLocked, isSocialChannel, reloadNonce]);
+  }, [channel?.id, channel?.streamUrl, isLocked, isSocialChannel, isPlutoChannel, reloadNonce]);
 
   // Apply quality mode cap smoothly without reloading the active channel
   useEffect(() => {

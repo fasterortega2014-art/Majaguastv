@@ -40,9 +40,12 @@ import {
 } from '../lib/bandwidthManager';
 import {
   extractGoogleDriveFileId,
+  extractPlutoQuickStreamParams,
   getGoogleDrivePreviewUrl,
+  isPlutoTvUrl,
   resolveVodEmbedUrl,
 } from '../lib/liveEmbeds';
+import { auth } from '../lib/firebase';
 import { useResolvedMediaUrl } from '../lib/mediaStorage';
 import { resolveAutoMoviePoster } from './MoviePosterArtwork';
 
@@ -117,6 +120,10 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
   const isLocked = PLAN_RANK[viewerPlan] < PLAN_RANK[movie.minPlan];
   const gdriveFileId = useMemo(
     () => extractGoogleDriveFileId(movie.streamUrl),
+    [movie.streamUrl]
+  );
+  const isPlutoMovie = useMemo(
+    () => isPlutoTvUrl(movie.streamUrl),
     [movie.streamUrl]
   );
 
@@ -277,6 +284,8 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
     }
 
     let cancelled = false;
+    let tokenRefreshTimer: number | null = null;
+    let currentIdToken = '';
     setStreamState('loading');
     setCurrentTime(0);
     setDuration(0);
@@ -286,6 +295,10 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
 
     const cleanup = () => {
       cancelled = true;
+      if (tokenRefreshTimer !== null) {
+        window.clearInterval(tokenRefreshTimer);
+        tokenRefreshTimer = null;
+      }
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -300,7 +313,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
         ? `/api/gdrive-stream?id=${encodeURIComponent(gdriveFileId)}`
         : `https://drive.usercontent.google.com/download?id=${encodeURIComponent(gdriveFileId)}&export=download&confirm=t`
       : rawUrl;
-    const isHlsUrl = !gdriveFileId && url.toLowerCase().includes('.m3u8');
+    const isHlsUrl = isPlutoMovie || (!gdriveFileId && url.toLowerCase().includes('.m3u8'));
 
     const tryAutoplay = () => {
       video.volume = volume;
@@ -360,20 +373,32 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
     video.addEventListener('loadedmetadata', onLoadedMeta);
     video.textTracks?.addEventListener?.('addtrack', syncNativeTextTracks);
 
-    if (isHlsUrl && Hls.isSupported()) {
+    const mountHlsSource = (hlsUrl: string, attachPlutoBearer: boolean) => {
+      if (cancelled) return;
       const hls = new Hls({
         ...buildOptimizedHlsConfig(qualityModeRef.current, 'vod'),
         renderTextTracksNatively: true,
+        ...(attachPlutoBearer
+          ? {
+              xhrSetup: (xhr: XMLHttpRequest, requestUrl: string) => {
+                if (requestUrl.includes('/api/pluto-stream') && currentIdToken) {
+                  xhr.setRequestHeader('Authorization', `Bearer ${currentIdToken}`);
+                }
+              },
+            }
+          : {}),
       });
       hlsRef.current = hls;
-      hls.loadSource(url);
+      hls.loadSource(hlsUrl);
       hls.attachMedia(video);
 
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (cancelled) return;
         applyQualityCapToHls(hls, qualityModeRef.current);
         tryAutoplay();
       });
       hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_evt, data) => {
+        if (cancelled) return;
         const tracks = data.subtitleTracks || hls.subtitleTracks || [];
         const mapped: EmbeddedTrackInfo[] = tracks.map((t, idx) => ({
           index: idx,
@@ -394,14 +419,60 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
       });
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {
-        if (data.fatal) {
-          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-            hls.recoverMediaError();
-          } else {
-            setStreamState('error');
-          }
+        if (cancelled || !data.fatal) return;
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls.recoverMediaError();
+        } else {
+          setStreamState('error');
         }
       });
+    };
+
+    if (isPlutoMovie && Hls.isSupported()) {
+      void (async () => {
+        try {
+          currentIdToken = (await auth.currentUser?.getIdToken()) || '';
+        } catch {
+          currentIdToken = '';
+        }
+        if (cancelled) return;
+        if (!currentIdToken) {
+          setStreamState('error');
+          return;
+        }
+        tokenRefreshTimer = window.setInterval(() => {
+          void auth.currentUser
+            ?.getIdToken()
+            .then((fresh) => {
+              if (fresh) currentIdToken = fresh;
+            })
+            .catch(() => {});
+        }, 40 * 60_000);
+
+        const quick = extractPlutoQuickStreamParams(rawUrl);
+        if (quick) {
+          const quickStreamUrl = `/api/pluto-stream?kind=${quick.kind}&id=${encodeURIComponent(quick.id)}&region=${quick.region}`;
+          mountHlsSource(quickStreamUrl, true);
+          return;
+        }
+
+        try {
+          const res = await fetch(`/api/pluto-resolve?url=${encodeURIComponent(rawUrl)}`, {
+            headers: { Authorization: `Bearer ${currentIdToken}` },
+          });
+          const data = (await res.json()) as { ok?: boolean; proxyM3u8Url?: string };
+          if (cancelled) return;
+          if (!res.ok || !data.ok || !data.proxyM3u8Url) {
+            setStreamState('error');
+            return;
+          }
+          mountHlsSource(data.proxyM3u8Url, true);
+        } catch {
+          if (!cancelled) setStreamState('error');
+        }
+      })();
+    } else if (isHlsUrl && Hls.isSupported()) {
+      mountHlsSource(url, false);
     } else {
       let started = false;
       const onReady = () => {
@@ -446,7 +517,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
       cleanup();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [movie.id, movie.streamUrl, gdriveFileId, gdriveStage, isEmbedPlayer, isLocked, reloadNonce]);
+  }, [movie.id, movie.streamUrl, gdriveFileId, gdriveStage, isPlutoMovie, isEmbedPlayer, isLocked, reloadNonce]);
 
   // Apply adaptive quality cap seamlessly when user switches mode
   useEffect(() => {
@@ -897,7 +968,9 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
                 <div className="space-y-1">
                   <p className="font-display text-lg font-semibold text-white">Cargando {movie.title}</p>
                   <p className="text-xs text-slate-300">
-                    Preparando streaming VOD {movie.quality}
+                    {isPlutoMovie
+                      ? `Conectando señal oficial de Pluto TV · ${movie.quality}`
+                      : `Preparando streaming VOD ${movie.quality}`}
                     {hasExternalUrl ? ' · Cargando subtítulos ES' : ''}
                   </p>
                 </div>
@@ -912,8 +985,9 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
                     No se pudo cargar el video
                   </p>
                   <p className="text-xs text-slate-300/90 leading-relaxed">
-                    Verifica que el enlace sea un video directo (.mp4 o .m3u8) o un enlace público de YouTube,
-                    Google Drive, Vimeo o Archive.org sin bloqueo externo.
+                    {isPlutoMovie
+                      ? 'Esta película de Pluto TV puede estar temporalmente fuera de catálogo o restringida en esta región. Intenta recargar o elige otro título.'
+                      : 'Verifica que el enlace sea un video directo (.mp4 o .m3u8) o un enlace público de Pluto TV, YouTube, Google Drive, Vimeo o Archive.org.'}
                   </p>
                 </div>
                 <button

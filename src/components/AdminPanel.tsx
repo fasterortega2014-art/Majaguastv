@@ -70,6 +70,7 @@ import {
   removeMovie,
 } from '../lib/tvService';
 import {
+  auth,
   provisionSubscriberAuthAccount,
   usernameToAuthEmail,
 } from '../lib/firebase';
@@ -109,7 +110,8 @@ import {
   useTvDistributionSettings,
 } from '../lib/tvDistribution';
 import { DownloaderInstallModal } from './DownloaderInstallModal';
-import { getYouTubePosterUrl } from '../lib/liveEmbeds';
+import { PlutoCatalogModal } from './PlutoCatalogModal';
+import { getYouTubePosterUrl, isPlutoTvUrl } from '../lib/liveEmbeds';
 
 interface AdminPanelProps {
   channels: Channel[];
@@ -338,6 +340,80 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [movLanguage, setMovLanguage] = useState<MovieLanguage>('Español');
   const [movSubtitleUrl, setMovSubtitleUrl] = useState('');
   const [movAutoTranslateSub, setMovAutoTranslateSub] = useState(true);
+
+  // Pluto TV Catalog Browser & Auto-Fill Metadata State
+  const [plutoModalOpen, setPlutoModalOpen] = useState(false);
+  const [plutoModalMode, setPlutoModalMode] = useState<'vod' | 'live'>('vod');
+  const [resolvingPlutoMovie, setResolvingPlutoMovie] = useState(false);
+  const [resolvingPlutoChannel, setResolvingPlutoChannel] = useState(false);
+
+  const handleAutoFillPlutoMovie = async (targetUrl?: string) => {
+    const raw = (targetUrl ?? movStreamUrl).trim();
+    if (!isPlutoTvUrl(raw)) return;
+    setResolvingPlutoMovie(true);
+    try {
+      const token = (await auth.currentUser?.getIdToken()) || '';
+      if (!token) return;
+      const res = await fetch(`/api/pluto-resolve?url=${encodeURIComponent(raw)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        title?: string;
+        genre?: MovieGenre;
+        year?: number;
+        durationMin?: number;
+        synopsis?: string;
+        posterUrl?: string;
+        canonicalUrl?: string;
+      };
+      if (res.ok && data.ok) {
+        if (data.title) setMovTitle(data.title);
+        if (data.genre) setMovGenre(data.genre);
+        if (data.year) setMovYear(data.year);
+        if (data.durationMin) setMovDuration(data.durationMin);
+        if (data.synopsis) setMovSynopsis(data.synopsis);
+        if (data.posterUrl) setMovPosterUrl(data.posterUrl);
+        if (data.canonicalUrl) setMovStreamUrl(data.canonicalUrl);
+      }
+    } catch {
+      // Allow manual completion if network lookup fails
+    } finally {
+      setResolvingPlutoMovie(false);
+    }
+  };
+
+  const handleAutoFillPlutoChannel = async (targetUrl?: string) => {
+    const raw = (targetUrl ?? chStreamUrl).trim();
+    if (!isPlutoTvUrl(raw)) return;
+    setResolvingPlutoChannel(true);
+    try {
+      const token = (await auth.currentUser?.getIdToken()) || '';
+      if (!token) return;
+      const res = await fetch(`/api/pluto-resolve?url=${encodeURIComponent(raw)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        title?: string;
+        category?: ChannelCategory;
+        synopsis?: string;
+        posterUrl?: string;
+        canonicalUrl?: string;
+      };
+      if (res.ok && data.ok) {
+        if (data.title) setChName(data.title);
+        if (data.category) setChCategory(data.category);
+        if (data.synopsis) setChCurrentProg(data.synopsis);
+        if (data.posterUrl) setChArtwork(data.posterUrl);
+        if (data.canonicalUrl) setChStreamUrl(data.canonicalUrl);
+      }
+    } catch {
+      // Allow manual completion if network lookup fails
+    } finally {
+      setResolvingPlutoChannel(false);
+    }
+  };
   const [subProcessing, setSubProcessing] = useState(false);
   const [subProgressPct, setSubProgressPct] = useState(0);
   const [subProgressLabel, setSubProgressLabel] = useState('');
@@ -1136,6 +1212,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  setPlutoModalMode('live');
+                  setPlutoModalOpen(true);
+                }}
+                className="tv-focus h-10 px-4 rounded-lg bg-[#0D1B16]/85 hover:bg-white/14 border border-amber-200/25 text-amber-200 text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Tv className="w-4 h-4 text-amber-300" />
+                Explorar Pluto TV
+              </button>
+              <button
+                type="button"
                 onClick={() => setM3uOpen(true)}
                 className="tv-focus h-10 px-4 rounded-lg bg-[#0D1B16]/85 hover:bg-white/14 border border-amber-200/18 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
               >
@@ -1213,6 +1300,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 {seedingChristmasMovies
                   ? 'Cargando...'
                   : `Cargar Catálogo Gratis (${DEFAULT_MOVIES.length})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPlutoModalMode('vod');
+                  setPlutoModalOpen(true);
+                }}
+                className="tv-focus h-10 px-4 rounded-lg bg-[#0D1B16]/85 hover:bg-white/14 border border-amber-200/30 text-amber-200 text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Film className="w-4 h-4 text-amber-300" />
+                Explorar Pluto TV
               </button>
               <button
                 type="button"
@@ -1405,6 +1503,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       <DownloaderInstallModal
         open={showDownloaderPreview}
         onClose={() => setShowDownloaderPreview(false)}
+      />
+
+      <PlutoCatalogModal
+        open={plutoModalOpen}
+        initialMode={plutoModalMode}
+        existingMovies={usingFirestoreMovies ? movies : []}
+        existingChannels={usingFirestoreChannels ? channels : []}
+        onClose={() => setPlutoModalOpen(false)}
+        onSuccessBanner={(text) => setBanner({ type: 'success', text })}
       />
 
       {/* TAB 1: SUBSCRIBERS */}
@@ -2359,15 +2466,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">
-                  URL del Stream (HLS .m3u8, .mp4, YouTube Live, Facebook Live o TikTok)
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-slate-300">
+                    URL del Stream (HLS .m3u8, Pluto TV, YouTube Live, Facebook Live o TikTok)
+                  </label>
+                  {isPlutoTvUrl(chStreamUrl) && (
+                    <button
+                      type="button"
+                      disabled={resolvingPlutoChannel}
+                      onClick={() => handleAutoFillPlutoChannel()}
+                      className="tv-focus h-7 px-2.5 rounded-md bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/35 text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${resolvingPlutoChannel ? 'animate-spin' : ''}`} />
+                      <span>{resolvingPlutoChannel ? 'Leyendo Pluto TV...' : 'Autocompletar Pluto TV'}</span>
+                    </button>
+                  )}
+                </div>
                 <input
                   required
                   type="text"
                   value={chStreamUrl}
-                  onChange={(e) => setChStreamUrl(e.target.value)}
-                  placeholder="http://45.186.254.75:8000/play/.../index.m3u8 o https://servidor/canal/index.m3u8"
+                  onChange={(e) => {
+                    const nextUrl = e.target.value;
+                    setChStreamUrl(nextUrl);
+                    if (isPlutoTvUrl(nextUrl) && !chName.trim()) {
+                      void handleAutoFillPlutoChannel(nextUrl);
+                    }
+                  }}
+                  placeholder="https://pluto.tv/latam/live-tv/... o http://.../index.m3u8"
                   className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
                 />
               </div>
@@ -2527,9 +2653,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">
-                  URL del Video (.m3u8, .mp4, YouTube, Google Drive o Archive.org)
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-slate-300">
+                    URL del Video (Pluto TV, .m3u8, .mp4, YouTube, Google Drive o Archive.org)
+                  </label>
+                  {isPlutoTvUrl(movStreamUrl) && (
+                    <button
+                      type="button"
+                      disabled={resolvingPlutoMovie}
+                      onClick={() => handleAutoFillPlutoMovie()}
+                      className="tv-focus h-7 px-2.5 rounded-md bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/35 text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${resolvingPlutoMovie ? 'animate-spin' : ''}`} />
+                      <span>{resolvingPlutoMovie ? 'Leyendo Pluto TV...' : 'Autocompletar Pluto TV'}</span>
+                    </button>
+                  )}
+                </div>
                 <input
                   required
                   type="url"
@@ -2537,16 +2676,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   onChange={(e) => {
                     const nextUrl = e.target.value;
                     setMovStreamUrl(nextUrl);
-                    if (!movPosterUrl.trim() || isGenericPlaceholderPoster(movPosterUrl)) {
+                    if (isPlutoTvUrl(nextUrl) && !movTitle.trim()) {
+                      void handleAutoFillPlutoMovie(nextUrl);
+                    } else if (!movPosterUrl.trim() || isGenericPlaceholderPoster(movPosterUrl)) {
                       const ytThumb = getYouTubePosterUrl(nextUrl);
                       if (ytThumb) setMovPosterUrl(ytThumb);
                     }
                   }}
-                  placeholder="https://www.youtube.com/watch?v=... o https://.../pelicula.mp4"
+                  placeholder="https://pluto.tv/latam/on-demand/movies/... o https://.../pelicula.mp4"
                   className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
                 />
                 <p className="text-[11px] text-slate-400">
-                  Acepta enlaces directos (.mp4 / .m3u8) y enlaces públicos de YouTube, Google Drive, Vimeo, Dailymotion o Archive.org.
+                  Acepta links de Pluto TV (películas y episodios), enlaces directos (.mp4 / .m3u8), YouTube, Google Drive, Vimeo o Archive.org.
                 </p>
               </div>
 

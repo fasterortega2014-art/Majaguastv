@@ -13,6 +13,11 @@ import {
 import { handleGoogleDriveStream } from './server/gdriveService.ts';
 import { handleApkDownload } from './server/apkDownloadService.ts';
 import { handleHlsStreamProxy } from './server/hlsProxyService.ts';
+import {
+  handlePlutoResolve,
+  handlePlutoStream,
+} from './server/plutoService.ts';
+import { handleFootballResolve } from './server/footballEmbedService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,6 +42,20 @@ async function startServer() {
   // Authenticated, channel-bound HLS relay for HTTP IPTV channels & CORS-restricted streams
   app.get('/api/hls-proxy', async (req, res) => {
     await handleHlsStreamProxy(req, res);
+  });
+
+  // Authenticated Pluto TV catalog/link resolver & HLS manifest relay (VOD movies & Live channels)
+  app.get('/api/pluto-resolve', async (req, res) => {
+    await handlePlutoResolve(req, res);
+  });
+
+  app.get('/api/pluto-stream', async (req, res) => {
+    await handlePlutoStream(req, res);
+  });
+
+  // Authenticated live football embed unwrapper & direct HLS extractor (Pelota Libre -> native TV sound controls)
+  app.get('/api/football-resolve', async (req, res) => {
+    await handleFootballResolve(req, res);
   });
 
   // Spanish VOD subtitle proxy (SSRF-safe) & automatic Spanish translation

@@ -35,6 +35,7 @@ import {
   resolveVodEmbedUrl,
 } from '../lib/liveEmbeds';
 import { isUploadedMediaUri, useResolvedMediaUrl } from '../lib/mediaStorage';
+import { auth } from '../lib/firebase';
 import {
   applyQualityCapToHls,
   buildOptimizedHlsConfig,
@@ -89,11 +90,33 @@ function isDirectMediaStreamUrl(rawUrl: string): boolean {
   return /\.(m3u8|mp4|webm|mov|m4v|ogg|ts)$/.test(clean);
 }
 
+function unwrapBase64EmbedUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return rawUrl.trim();
+    const rParam = parsed.searchParams.get('r') || parsed.searchParams.get('get');
+    if (!rParam || rParam.length < 12 || rParam.length > 1024) return parsed.toString();
+    const normalized = rParam.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=');
+    const decoded = atob(padded).trim();
+    if (decoded.startsWith('https://')) {
+      const target = new URL(decoded);
+      if (target.protocol === 'https:' && !target.username && !target.password) {
+        return target.toString();
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl.trim();
+  }
+}
+
 function getSafeHttpsWebEmbedUrl(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
   if (!trimmed || isDirectMediaStreamUrl(trimmed)) return null;
   try {
-    const parsed = new URL(trimmed);
+    const unwrapped = unwrapBase64EmbedUrl(trimmed);
+    const parsed = new URL(unwrapped);
     if (parsed.protocol !== 'https:') return null;
     return parsed.toString();
   } catch {
@@ -185,6 +208,13 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
   const [gdriveStage, setGdriveStage] = useState<'proxy' | 'direct' | 'embed'>('proxy');
   const [nativeState, setNativeState] = useState<'loading' | 'playing' | 'error'>('loading');
 
+  // Resolved live football embed state (unwraps Pelota Libre wrapper -> direct native HLS with sound controls!)
+  const [embedResolveState, setEmbedResolveState] = useState<'idle' | 'loading' | 'ready'>('idle');
+  const [resolvedDirectHls, setResolvedDirectHls] = useState<string | null>(null);
+  const [resolvedCleanEmbed, setResolvedCleanEmbed] = useState<string | null>(null);
+  const [resolvedUnwrappedUrl, setResolvedUnwrappedUrl] = useState<string | null>(null);
+  const [embedFallbackStage, setEmbedFallbackStage] = useState<'native' | 'clean_iframe' | 'unwrapped'>('native');
+
   const rawUrl = highlight.youtubeUrl.trim();
   const isUploaded = isUploadedMediaUri(rawUrl);
   const { resolvedUrl: resolvedUploadedUrl, loading: uploadedLoading, error: uploadedError } =
@@ -210,16 +240,86 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
     return getSafeHttpsWebEmbedUrl(rawUrl);
   }, [isUploaded, ytVideoId, gdriveFileId, thirdPartyEmbed, rawUrl]);
 
+  // Resolve Pelota Libre / external football embed wrappers into direct CORS-enabled HLS whenever possible
+  useEffect(() => {
+    if (!genericWebEmbedUrl) {
+      setEmbedResolveState('idle');
+      setResolvedDirectHls(null);
+      setResolvedCleanEmbed(null);
+      setResolvedUnwrappedUrl(null);
+      setEmbedFallbackStage('native');
+      return;
+    }
+
+    let cancelled = false;
+    setEmbedResolveState('loading');
+    setResolvedDirectHls(null);
+    setResolvedCleanEmbed(null);
+    setResolvedUnwrappedUrl(genericWebEmbedUrl);
+    setEmbedFallbackStage('native');
+
+    void (async () => {
+      try {
+        const token = (await auth.currentUser?.getIdToken()) || '';
+        if (!token || cancelled) {
+          if (!cancelled) {
+            setEmbedFallbackStage('unwrapped');
+            setEmbedResolveState('ready');
+          }
+          return;
+        }
+        const res = await fetch(
+          `/api/football-resolve?url=${encodeURIComponent(rawUrl)}`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        const data = (await res.json()) as {
+          ok?: boolean;
+          directHlsUrl?: string | null;
+          cleanEmbedUrl?: string | null;
+          unwrappedUrl?: string | null;
+        };
+        if (cancelled) return;
+        if (res.ok && data.ok) {
+          if (data.unwrappedUrl) setResolvedUnwrappedUrl(data.unwrappedUrl);
+          if (data.cleanEmbedUrl) setResolvedCleanEmbed(data.cleanEmbedUrl);
+          if (data.directHlsUrl) {
+            setResolvedDirectHls(data.directHlsUrl);
+            setEmbedFallbackStage('native');
+          } else {
+            setEmbedFallbackStage(data.cleanEmbedUrl ? 'clean_iframe' : 'unwrapped');
+          }
+        } else {
+          setEmbedFallbackStage('unwrapped');
+        }
+      } catch {
+        if (!cancelled) setEmbedFallbackStage('unwrapped');
+      } finally {
+        if (!cancelled) setEmbedResolveState('ready');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [genericWebEmbedUrl, rawUrl, reloadKey]);
+
+  const usingResolvedNativeHls =
+    Boolean(genericWebEmbedUrl && resolvedDirectHls && embedFallbackStage === 'native');
+
   const playerKind: 'youtube' | 'gdrive_embed' | 'other_embed' | 'web_embed' | 'native' = useMemo(() => {
     if (ytVideoId) return 'youtube';
     if (gdriveFileId && gdriveStage === 'embed') return 'gdrive_embed';
     if (thirdPartyEmbed) return 'other_embed';
-    if (genericWebEmbedUrl) return 'web_embed';
+    if (genericWebEmbedUrl) {
+      if (usingResolvedNativeHls) return 'native';
+      return 'web_embed';
+    }
     return 'native';
-  }, [ytVideoId, gdriveFileId, gdriveStage, thirdPartyEmbed, genericWebEmbedUrl]);
+  }, [ytVideoId, gdriveFileId, gdriveStage, thirdPartyEmbed, genericWebEmbedUrl, usingResolvedNativeHls]);
 
   const nativeVideoUrl = useMemo(() => {
     if (playerKind !== 'native') return '';
+    if (usingResolvedNativeHls && resolvedDirectHls) return resolvedDirectHls;
     if (isUploaded) return resolvedUploadedUrl;
     if (gdriveFileId) {
       return gdriveStage === 'proxy'
@@ -227,7 +327,16 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
         : `https://drive.usercontent.google.com/download?id=${encodeURIComponent(gdriveFileId)}&export=download&confirm=t`;
     }
     return rawUrl;
-  }, [playerKind, isUploaded, resolvedUploadedUrl, gdriveFileId, gdriveStage, rawUrl]);
+  }, [
+    playerKind,
+    usingResolvedNativeHls,
+    resolvedDirectHls,
+    isUploaded,
+    resolvedUploadedUrl,
+    gdriveFileId,
+    gdriveStage,
+    rawUrl,
+  ]);
 
   // Reset player state when switching highlight
   useEffect(() => {
@@ -435,21 +544,26 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
     video.addEventListener('loadedmetadata', onLoadedMeta);
 
     if (isHls && Hls.isSupported()) {
-      const hls = new Hls(buildOptimizedHlsConfig(qualityModeRef.current, 'vod'));
+      const hls = new Hls(
+        buildOptimizedHlsConfig(qualityModeRef.current, usingResolvedNativeHls ? 'live' : 'vod')
+      );
       hlsRef.current = hls;
       hls.loadSource(nativeVideoUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (cancelled) return;
         applyQualityCapToHls(hls, qualityModeRef.current);
         tryAutoplay();
       });
       hls.on(Hls.Events.ERROR, (_evt, data) => {
-        if (data.fatal) {
-          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-            hls.recoverMediaError();
-          } else {
-            setNativeState('error');
-          }
+        if (cancelled || !data.fatal) return;
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls.recoverMediaError();
+        } else if (usingResolvedNativeHls) {
+          // Automatic fallback to unwrapped clean iframe if direct HLS token is IP-bound or expired
+          setEmbedFallbackStage(resolvedCleanEmbed ? 'clean_iframe' : 'unwrapped');
+        } else {
+          setNativeState('error');
         }
       });
     } else {
@@ -461,6 +575,10 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
       };
       const onError = () => {
         if (cancelled || !video.getAttribute('src')) return;
+        if (usingResolvedNativeHls) {
+          setEmbedFallbackStage(resolvedCleanEmbed ? 'clean_iframe' : 'unwrapped');
+          return;
+        }
         if (gdriveFileId) {
           if (gdriveStage === 'proxy') {
             setGdriveStage('direct');
@@ -494,7 +612,38 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
       video.removeEventListener('loadedmetadata', onLoadedMeta);
       cleanup();
     };
-  }, [playerKind, nativeVideoUrl, isUploaded, gdriveFileId, gdriveStage, reloadKey]);
+  }, [
+    playerKind,
+    nativeVideoUrl,
+    isUploaded,
+    gdriveFileId,
+    gdriveStage,
+    usingResolvedNativeHls,
+    resolvedCleanEmbed,
+    reloadKey,
+  ]);
+
+  // Automatically unmute native player on first Smart TV remote keypress or click if autoplay started muted
+  useEffect(() => {
+    if (playerKind !== 'native' || !isMuted) return;
+    const unmuteOnInteract = () => {
+      const video = videoRef.current;
+      if (video && video.muted) {
+        video.muted = false;
+        video.volume = 1;
+        setIsMuted(false);
+        if (video.paused) {
+          video.play().then(() => setIsPlaying(true)).catch(() => {});
+        }
+      }
+    };
+    window.addEventListener('keydown', unmuteOnInteract, { once: true });
+    window.addEventListener('pointerdown', unmuteOnInteract, { once: true });
+    return () => {
+      window.removeEventListener('keydown', unmuteOnInteract);
+      window.removeEventListener('pointerdown', unmuteOnInteract);
+    };
+  }, [playerKind, isMuted]);
 
   useEffect(() => {
     applyQualityCapToHls(hlsRef.current, qualityMode);
@@ -588,8 +737,10 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
       ? buildYouTubeCinemaUrl(ytVideoId, useNoCookie)
       : playerKind === 'gdrive_embed' && gdriveFileId
         ? getGoogleDrivePreviewUrl(gdriveFileId)
-        : playerKind === 'web_embed' && genericWebEmbedUrl
-          ? genericWebEmbedUrl
+        : playerKind === 'web_embed'
+          ? embedFallbackStage === 'clean_iframe' && resolvedCleanEmbed
+            ? resolvedCleanEmbed
+            : resolvedUnwrappedUrl || genericWebEmbedUrl || ''
           : thirdPartyEmbed?.embedUrl || '';
 
   return (
@@ -655,33 +806,51 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={() => seekBy(-15)}
-                aria-label="Retroceder 15 segundos"
-                className="tv-focus hidden md:inline-flex items-center gap-1 h-10 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-mono whitespace-nowrap cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                15s
-              </button>
+              {!usingResolvedNativeHls && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => seekBy(-15)}
+                    aria-label="Retroceder 15 segundos"
+                    className="tv-focus hidden md:inline-flex items-center gap-1 h-10 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-mono whitespace-nowrap cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    15s
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => seekBy(15)}
-                aria-label="Adelantar 15 segundos"
-                className="tv-focus hidden md:inline-flex items-center gap-1 h-10 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-mono whitespace-nowrap cursor-pointer"
-              >
-                15s
-                <RotateCw className="w-3.5 h-3.5" />
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => seekBy(15)}
+                    aria-label="Adelantar 15 segundos"
+                    className="tv-focus hidden md:inline-flex items-center gap-1 h-10 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-mono whitespace-nowrap cursor-pointer"
+                  >
+                    15s
+                    <RotateCw className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"
                 onClick={toggleMute}
                 aria-label={isMuted ? 'Activar sonido' : 'Silenciar'}
-                className="tv-focus w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                className={`tv-focus inline-flex items-center gap-1.5 h-10 px-3 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
+                  isMuted
+                    ? 'bg-amber-400 hover:bg-amber-300 text-[#051004]'
+                    : 'bg-white/10 hover:bg-white/20 text-[#85E62E]'
+                }`}
               >
-                {isMuted ? <VolumeX className="w-4 h-4 text-amber-300" /> : <Volume2 className="w-4 h-4" />}
+                {isMuted ? (
+                  <>
+                    <VolumeX className="w-4 h-4 shrink-0" />
+                    <span>Activar Sonido</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline">Sonido ON</span>
+                  </>
+                )}
               </button>
             </>
           ) : (
@@ -692,7 +861,7 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
               className="tv-focus inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#6BBF1A] hover:bg-[#80D926] text-[#051004] text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current shrink-0" />
-              <span>Reproducir</span>
+              <span>Reproducir / Audio</span>
             </button>
           )}
 
@@ -855,12 +1024,22 @@ const FootballCinemaPlayer: React.FC<FootballCinemaPlayerProps> = ({
               </div>
             )}
           </>
+        ) : playerKind === 'web_embed' && embedResolveState === 'loading' ? (
+          <div className="w-full h-full bg-[#050C09] flex flex-col items-center justify-center gap-3 p-6 text-center">
+            <Loader2 className="w-9 h-9 text-[#85E62E] animate-spin" />
+            <p className="font-display text-base sm:text-lg font-semibold text-white">
+              Conectando señal en vivo HD con control de sonido...
+            </p>
+            <p className="text-xs text-slate-400">
+              Quitando pantalla externa y preparando audio para Smart TV
+            </p>
+          </div>
         ) : (
           <div className="relative h-full max-h-full aspect-video max-w-full mx-auto bg-black flex items-center justify-center overflow-hidden">
             {/* Sandboxed zero-redirect iframe (exact centered 16:9 fit so Play/Fullscreen controls never clip on Smart TV) */}
             <iframe
               ref={iframeRef}
-              key={`${highlight.id}-${useNoCookie ? 'nc' : 'yt'}-${gdriveStage}-${reloadKey}`}
+              key={`${highlight.id}-${useNoCookie ? 'nc' : 'yt'}-${gdriveStage}-${embedFallbackStage}-${reloadKey}`}
               src={embedUrl}
               title={headlineText}
               tabIndex={0}

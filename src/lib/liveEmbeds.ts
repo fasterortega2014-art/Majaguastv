@@ -78,9 +78,70 @@ export function getGoogleDrivePreviewUrl(fileId: string): string {
 }
 
 /**
+ * Returns true if the URL belongs to Pluto TV (web page or HLS stitcher).
+ */
+export function isPlutoTvUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'pluto.tv' || host.endsWith('.pluto.tv');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fast-path extractor for Pluto TV URLs that already contain a 24-hex content ID,
+ * allowing direct playback via /api/pluto-stream without an extra resolve round-trip.
+ */
+export function extractPlutoQuickStreamParams(
+  rawUrl: string
+): { kind: 'vod' | 'live'; id: string; region: 've' | 'us' } | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'pluto.tv' && !host.endsWith('.pluto.tv')) return null;
+
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    const region: 've' | 'us' =
+      segments[0]?.toLowerCase() === 'us' || segments[0]?.toLowerCase() === 'en' ? 'us' : 've';
+    const hex24 = /^[a-f0-9]{24}$/i;
+
+    const stitch = parsed.pathname.match(/\/stitch\/hls\/(episode|channel)\/([a-f0-9]{24})/i);
+    if (stitch) {
+      return {
+        kind: stitch[1].toLowerCase() === 'channel' ? 'live' : 'vod',
+        id: stitch[2],
+        region,
+      };
+    }
+
+    const moviesIdx = segments.findIndex((s) => s.toLowerCase() === 'movies');
+    if (moviesIdx >= 0 && segments[moviesIdx + 1] && hex24.test(segments[moviesIdx + 1])) {
+      return { kind: 'vod', id: segments[moviesIdx + 1], region };
+    }
+
+    const episodeIdx = segments.findIndex((s) => s.toLowerCase() === 'episode');
+    if (episodeIdx >= 0 && segments[episodeIdx + 1] && hex24.test(segments[episodeIdx + 1])) {
+      return { kind: 'vod', id: segments[episodeIdx + 1], region };
+    }
+
+    const liveIdx = segments.findIndex((s) => s.toLowerCase() === 'live-tv');
+    if (liveIdx >= 0 && segments[liveIdx + 1] && hex24.test(segments[liveIdx + 1])) {
+      return { kind: 'live', id: segments[liveIdx + 1], region };
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Resolves embeddable VOD URLs (YouTube, Internet Archive pages, Vimeo, Dailymotion,
  * Facebook Videos) into official iframe player URLs.
- * Returns null for direct .mp4 / .m3u8 AND Google Drive links so our native HTML5
+ * Returns null for direct .mp4 / .m3u8, Google Drive, AND Pluto TV links so our native HTML5
  * <video> player plays them directly in-app with instant TV remote Play/Pause and zero redirects.
  */
 export function resolveVodEmbedUrl(
@@ -103,8 +164,8 @@ export function resolveVodEmbedUrl(
     };
   }
 
-  // Google Drive files are handled natively via HTML5 <video> (/api/gdrive-stream + direct fallback)
-  if (extractGoogleDriveFileId(trimmed)) {
+  // Google Drive and Pluto TV are handled natively via HTML5 <video> / HLS.js in-app
+  if (extractGoogleDriveFileId(trimmed) || isPlutoTvUrl(trimmed)) {
     return null;
   }
 
