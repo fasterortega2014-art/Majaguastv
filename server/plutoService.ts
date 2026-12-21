@@ -13,7 +13,7 @@ const PLUTO_BOOT_URL = 'https://boot.pluto.tv/v4/start';
 const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
-const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
+const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
 const MAX_SEGMENT_BYTES = 12 * 1024 * 1024;
 const AUTH_CACHE_TTL_MS = 60_000;
 const SESSION_CACHE_TTL_MS = 8 * 60_000;
@@ -22,6 +22,7 @@ const MAX_CACHE_ENTRIES = 400;
 
 const HEX_24_REGEX = /^[a-f0-9]{24}$/i;
 const SAFE_SLUG_REGEX = /^[a-z0-9][a-z0-9_-]{1,120}$/i;
+const SAFE_PLUTO_JWT_REGEX = /^[A-Za-z0-9._-]{20,4096}$/;
 
 export interface PlutoApiRequest extends IncomingMessage {
   query?: Record<string, unknown>;
@@ -987,11 +988,24 @@ export async function handlePlutoResolve(req: PlutoApiRequest, res: PlutoApiResp
   }
 }
 
-function buildPlutoProxyUrl(absoluteUrl: string, region: 've' | 'us'): string {
-  return `/api/pluto-stream?region=${region}&url=${encodeURIComponent(absoluteUrl)}`;
+function buildPlutoProxyUrl(
+  absoluteUrl: string,
+  region: 've' | 'us',
+  plutoSessionToken?: string
+): string {
+  const tokenPart =
+    plutoSessionToken && SAFE_PLUTO_JWT_REGEX.test(plutoSessionToken)
+      ? `&pt=${encodeURIComponent(plutoSessionToken)}`
+      : '';
+  return `/api/pluto-stream?region=${region}${tokenPart}&url=${encodeURIComponent(absoluteUrl)}`;
 }
 
-function rewritePlutoManifest(manifestText: string, baseUrl: string, region: 've' | 'us'): string {
+function rewritePlutoManifest(
+  manifestText: string,
+  baseUrl: string,
+  region: 've' | 'us',
+  plutoSessionToken?: string
+): string {
   const lines = manifestText.split(/\r?\n/);
 
   return lines
@@ -1008,7 +1022,7 @@ function rewritePlutoManifest(manifestText: string, baseUrl: string, region: 've
               const lowerPath = abs.pathname.toLowerCase();
               const isPlaylist = lowerPath.includes('.m3u8');
               if (isPlaylist || !isWildcardCorsPlutoCdn(abs.hostname)) {
-                return `URI="${buildPlutoProxyUrl(abs.toString(), region)}"`;
+                return `URI="${buildPlutoProxyUrl(abs.toString(), region, plutoSessionToken)}"`;
               }
               return `URI="${abs.toString()}"`;
             }
@@ -1026,7 +1040,7 @@ function rewritePlutoManifest(manifestText: string, baseUrl: string, region: 've
           const lowerPath = abs.pathname.toLowerCase();
           const isPlaylist = lowerPath.includes('.m3u8');
           if (isPlaylist || !isWildcardCorsPlutoCdn(abs.hostname)) {
-            return buildPlutoProxyUrl(abs.toString(), region);
+            return buildPlutoProxyUrl(abs.toString(), region, plutoSessionToken);
           }
           return abs.toString();
         }
@@ -1041,6 +1055,7 @@ function rewritePlutoManifest(manifestText: string, baseUrl: string, region: 've
 async function fetchPlutoWithSafeRedirects(
   initialUrl: URL,
   region: 've' | 'us',
+  plutoSessionToken?: string,
   maxRedirects = 3
 ): Promise<{ response: Response; finalUrl: string }> {
   let current = initialUrl;
@@ -1058,6 +1073,13 @@ async function fetchPlutoWithSafeRedirects(
       };
       if (region === 've') {
         headers['X-Forwarded-For'] = VENEZUELA_FALLBACK_IP;
+      }
+      if (
+        plutoSessionToken &&
+        SAFE_PLUTO_JWT_REGEX.test(plutoSessionToken) &&
+        (current.hostname === 'pluto.tv' || current.hostname.endsWith('.pluto.tv'))
+      ) {
+        headers.Authorization = `Bearer ${plutoSessionToken}`;
       }
       res = await fetch(current.toString(), {
         method: 'GET',
@@ -1091,9 +1113,9 @@ async function fetchPlutoWithSafeRedirects(
 
 /**
  * GET /api/pluto-stream?kind=vod|live&id=<24-hex>&region=ve|us
- * GET /api/pluto-stream?url=<encoded-pluto-m3u8-url>&region=ve|us
- * Authenticated, Pluto-allowlist-only HLS manifest relay.
- * Media segments (.ts/.m4s) on Pluto's wildcard-CORS CDN stream directly to the viewer!
+ * GET /api/pluto-stream?url=<encoded-pluto-m3u8-url>&region=ve|us&pt=<plutoSessionJwt>
+ * Authenticated, Pluto-allowlist-only HLS v2 manifest relay.
+ * Media segments (.ts/.m4s) and AES-128 keys on Pluto's wildcard-CORS CDN stream directly to the viewer!
  */
 export async function handlePlutoStream(req: PlutoApiRequest, res: PlutoApiResponse): Promise<void> {
   if (req.method !== 'GET') {
@@ -1109,25 +1131,84 @@ export async function handlePlutoStream(req: PlutoApiRequest, res: PlutoApiRespo
   }
 
   const regionParam = readQueryParam(req, 'region').trim().toLowerCase();
-  const region: 've' | 'us' = regionParam === 'us' ? 'us' : 've';
+  let activeRegion: 've' | 'us' = regionParam === 'us' ? 'us' : 've';
   const kindParam = readQueryParam(req, 'kind').trim().toLowerCase();
   const idParam = readQueryParam(req, 'id').trim();
   const rawUrl = readQueryParam(req, 'url').trim();
+  const rawPlutoJwt = readQueryParam(req, 'pt').trim();
 
   try {
     let targetUrl: URL | null = null;
+    let plutoSessionToken = SAFE_PLUTO_JWT_REGEX.test(rawPlutoJwt) ? rawPlutoJwt : '';
 
     if (idParam && (kindParam === 'vod' || kindParam === 'live')) {
       if (!HEX_24_REGEX.test(idParam)) {
         sendJson(res, 400, { ok: false, error: 'Identificador de contenido Pluto TV no válido.' });
         return;
       }
-      const session = await bootPlutoSession(region);
       const stitchPath = kindParam === 'live' ? 'channel' : 'episode';
-      const separator = session.stitcherParams ? `${session.stitcherParams}&` : '';
-      const masterUrlStr = `${session.stitcherServer}/stitch/hls/${stitchPath}/${idParam}/master.m3u8?${separator}jwt=${encodeURIComponent(session.sessionToken)}`;
-      targetUrl = await parseAndValidatePlutoUrl(masterUrlStr);
-    } else if (rawUrl) {
+      const regionsToTry: Array<'ve' | 'us'> =
+        activeRegion === 'us' ? ['us', 've'] : ['ve', 'us'];
+
+      let fetched: { response: Response; finalUrl: string } | null = null;
+      for (const candidateRegion of regionsToTry) {
+        const session = await bootPlutoSession(candidateRegion);
+        const paramsSuffix = session.stitcherParams ? `?${session.stitcherParams}` : '';
+        const masterUrlStr = `${session.stitcherServer}/v2/stitch/hls/${stitchPath}/${idParam}/master.m3u8${paramsSuffix}`;
+        const validated = await parseAndValidatePlutoUrl(masterUrlStr);
+        if (!validated) continue;
+
+        const attempt = await fetchPlutoWithSafeRedirects(
+          validated,
+          candidateRegion,
+          session.sessionToken
+        );
+        if (attempt.response.ok) {
+          activeRegion = candidateRegion;
+          plutoSessionToken = session.sessionToken;
+          fetched = attempt;
+          break;
+        }
+        fetched = attempt;
+      }
+
+      if (!fetched) {
+        sendJson(res, 502, { ok: false, error: 'No se pudo iniciar la señal de Pluto TV.' });
+        return;
+      }
+
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+
+      if (!fetched.response.ok) {
+        res.statusCode =
+          fetched.response.status >= 400 && fetched.response.status < 600
+            ? fetched.response.status
+            : 502;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.end('Pluto TV stream unavailable');
+        return;
+      }
+
+      const text = await fetched.response.text();
+      if (text.length > MAX_MANIFEST_BYTES || !text.trimStart().startsWith('#EXTM3U')) {
+        sendJson(res, 502, { ok: false, error: 'La respuesta de Pluto TV no es una lista HLS válida.' });
+        return;
+      }
+
+      const rewritten = rewritePlutoManifest(
+        text,
+        fetched.finalUrl,
+        activeRegion,
+        plutoSessionToken
+      );
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+      res.end(rewritten);
+      return;
+    }
+
+    if (rawUrl) {
       targetUrl = await parseAndValidatePlutoUrl(rawUrl);
     }
 
@@ -1136,7 +1217,20 @@ export async function handlePlutoStream(req: PlutoApiRequest, res: PlutoApiRespo
       return;
     }
 
-    const { response, finalUrl } = await fetchPlutoWithSafeRedirects(targetUrl, region);
+    // Fallback to cached session token if child request targets *.pluto.tv without explicit pt param
+    if (
+      !plutoSessionToken &&
+      (targetUrl.hostname === 'pluto.tv' || targetUrl.hostname.endsWith('.pluto.tv'))
+    ) {
+      const session = await bootPlutoSession(activeRegion);
+      plutoSessionToken = session.sessionToken;
+    }
+
+    const { response, finalUrl } = await fetchPlutoWithSafeRedirects(
+      targetUrl,
+      activeRegion,
+      plutoSessionToken
+    );
 
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -1175,7 +1269,7 @@ export async function handlePlutoStream(req: PlutoApiRequest, res: PlutoApiRespo
         return;
       }
 
-      const rewritten = rewritePlutoManifest(text, finalUrl, region);
+      const rewritten = rewritePlutoManifest(text, finalUrl, activeRegion, plutoSessionToken);
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
       res.end(rewritten);
