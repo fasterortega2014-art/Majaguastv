@@ -111,7 +111,12 @@ import {
 } from '../lib/tvDistribution';
 import { DownloaderInstallModal } from './DownloaderInstallModal';
 import { PlutoCatalogModal } from './PlutoCatalogModal';
-import { getYouTubePosterUrl, isPlutoTvUrl } from '../lib/liveEmbeds';
+import {
+  getYouTubePosterUrl,
+  isPlutoTvUrl,
+  isWebChannelEmbedUrl,
+  suggestChannelNameFromWebUrl,
+} from '../lib/liveEmbeds';
 
 interface AdminPanelProps {
   channels: Channel[];
@@ -2468,7 +2473,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-medium text-slate-300">
-                    URL del Stream (HLS .m3u8, Pluto TV, YouTube Live, Facebook Live o TikTok)
+                    URL del Stream (HLS .m3u8, Pelota Libre, Pluto TV, YouTube Live, Facebook o TikTok)
                   </label>
                   {isPlutoTvUrl(chStreamUrl) && (
                     <button
@@ -2491,9 +2496,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     setChStreamUrl(nextUrl);
                     if (isPlutoTvUrl(nextUrl) && !chName.trim()) {
                       void handleAutoFillPlutoChannel(nextUrl);
+                    } else if (isWebChannelEmbedUrl(nextUrl)) {
+                      if (!chName.trim()) {
+                        const suggested = suggestChannelNameFromWebUrl(nextUrl);
+                        if (suggested) setChName(suggested);
+                      }
+                      if (/futbol|pelota|sport|espn|fox|tnt|tyc|directv|dsports/i.test(nextUrl)) {
+                        setChCategory('Deportes');
+                        if (!chArtwork.trim()) setChArtwork(ARTWORK_ASSETS.sports);
+                      }
                     }
                   }}
-                  placeholder="https://pluto.tv/latam/live-tv/... o http://.../index.m3u8"
+                  placeholder="https://futbollibreaqui.org/en-vivo/... , Pluto TV o .m3u8"
                   className="tv-focus w-full h-10 px-3 rounded-lg bg-[#0A1612] border border-amber-200/18 text-sm font-mono text-white"
                 />
               </div>

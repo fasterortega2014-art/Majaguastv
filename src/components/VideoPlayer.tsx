@@ -22,6 +22,7 @@ import {
   extractPlutoQuickStreamParams,
   isPlutoTvUrl,
   isSocialLiveUrl,
+  isWebChannelEmbedUrl,
 } from '../lib/liveEmbeds';
 import { auth } from '../lib/firebase';
 import { SocialLiveStage } from './SocialLiveStage';
@@ -74,6 +75,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [reconnecting, setReconnecting] = useState(false);
   const [errorReason, setErrorReason] = useState<string>('');
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [webEmbedFallbackUrl, setWebEmbedFallbackUrl] = useState<string | null>(null);
   const [qualityMode, setQualityMode] = useQualityMode();
   const qualityModeRef = useRef(qualityMode);
   qualityModeRef.current = qualityMode;
@@ -81,6 +83,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const isLocked = channel ? PLAN_RANK[viewerPlan] < PLAN_RANK[channel.minPlan] : false;
   const isSocialChannel = channel ? isSocialLiveUrl(channel.streamUrl) : false;
   const isPlutoChannel = channel ? isPlutoTvUrl(channel.streamUrl) : false;
+  const isWebEmbedChannel = channel ? isWebChannelEmbedUrl(channel.streamUrl) : false;
 
   // Attach HLS.js or native video stream (skipped when channel uses YouTube / Facebook / TikTok embed)
   useEffect(() => {
@@ -112,6 +115,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     setStreamState('loading');
     setReconnecting(false);
     setErrorReason('');
+    setWebEmbedFallbackUrl(null);
 
     const clearReconnectTimer = () => {
       if (reconnectTimer !== null) {
@@ -426,8 +430,98 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       });
     };
 
+    const startWebEmbedPlayback = async () => {
+      if (cancelled) return;
+      const authed = await ensureFreshBearerToken();
+      if (!authed || cancelled) return;
+
+      let directHlsUrl: string | null = null;
+      let fallbackEmbed: string | null = null;
+
+      try {
+        const res = await fetch(`/api/football-resolve?url=${encodeURIComponent(url)}`, {
+          headers: { Authorization: `Bearer ${currentIdToken}` },
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          directHlsUrl?: string | null;
+          cleanEmbedUrl?: string | null;
+          unwrappedUrl?: string | null;
+        };
+        if (cancelled) return;
+        if (res.ok && data.ok) {
+          directHlsUrl = data.directHlsUrl || null;
+          fallbackEmbed = data.cleanEmbedUrl || data.unwrappedUrl || null;
+        }
+      } catch {
+        if (cancelled) return;
+      }
+
+      if (directHlsUrl && Hls.isSupported()) {
+        if (hlsRef.current) {
+          hlsRef.current.destroy();
+          hlsRef.current = null;
+        }
+        setWebEmbedFallbackUrl(null);
+        const hls = new Hls(buildOptimizedHlsConfig(qualityModeRef.current, 'live'));
+        hlsRef.current = hls;
+        hls.loadSource(directHlsUrl);
+        hls.attachMedia(video);
+
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (cancelled) return;
+          applyQualityCapToHls(hls, qualityModeRef.current);
+          tryAutoplay();
+        });
+
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (cancelled || !data.fatal) return;
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            scheduleSilentReconnect(() => {
+              if (retryCount <= 2 && hlsRef.current === hls) {
+                hls.startLoad();
+              } else if (retryCount <= MAX_AUTO_RECONNECT_ATTEMPTS) {
+                void startWebEmbedPlayback();
+              }
+            }, 'Señal deportiva temporalmente no disponible.');
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            mediaRetryCount += 1;
+            if (mediaRetryCount > 2) {
+              hls.swapAudioCodec();
+              mediaRetryCount = 0;
+            }
+            hls.recoverMediaError();
+          } else if (fallbackEmbed) {
+            hls.destroy();
+            hlsRef.current = null;
+            setReconnecting(false);
+            setWebEmbedFallbackUrl(fallbackEmbed);
+            setStreamState('playing');
+            setIsPlaying(true);
+            setAutoplayMuted(false);
+          } else {
+            scheduleSilentReconnect(
+              () => void startWebEmbedPlayback(),
+              'Señal deportiva temporalmente no disponible.'
+            );
+          }
+        });
+        return;
+      }
+
+      // Clean sandboxed iframe fallback if this web page doesn't expose a direct .m3u8
+      const embedTarget = fallbackEmbed || url;
+      setReconnecting(false);
+      setWebEmbedFallbackUrl(embedTarget);
+      setStreamState('playing');
+      setIsPlaying(true);
+      setAutoplayMuted(false);
+    };
+
     if (isPlutoChannel && Hls.isSupported()) {
       void startPlutoLivePlayback();
+    } else if (isWebEmbedChannel) {
+      void startWebEmbedPlayback();
     } else if (isHlsUrl && Hls.isSupported()) {
       void startHlsPlayback(isHttpMixedContent, !isHttpMixedContent);
     } else {
@@ -443,7 +537,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
 
     return cleanup;
-  }, [channel?.id, channel?.streamUrl, isLocked, isSocialChannel, isPlutoChannel, reloadNonce]);
+  }, [
+    channel?.id,
+    channel?.streamUrl,
+    isLocked,
+    isSocialChannel,
+    isPlutoChannel,
+    isWebEmbedChannel,
+    reloadNonce,
+  ]);
 
   // Apply quality mode cap smoothly without reloading the active channel
   useEffect(() => {
@@ -639,7 +741,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           : 'aspect-video rounded-2xl border border-amber-200/20 shadow-[0_20px_60px_rgba(0,0,0,0.6)]'
       }`}
     >
-      {/* Underlying live video element OR social live embed (YouTube / Facebook / TikTok) */}
+      {/* Underlying live video element OR social/web live embed */}
       {!isLocked && isSocialChannel ? (
         <SocialLiveStage
           streamUrl={channel.streamUrl}
@@ -647,6 +749,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           subtitle={channel.currentProgram}
           coverUrl={channel.artworkUrl || getChannelLlaneroScene(channel).src}
           className="w-full h-full"
+        />
+      ) : !isLocked && webEmbedFallbackUrl ? (
+        <iframe
+          key={`${channel.id}-${reloadNonce}`}
+          src={webEmbedFallbackUrl}
+          title={channel.name}
+          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+          allowFullScreen
+          referrerPolicy="no-referrer"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
+          className="w-full h-full border-0 bg-black"
         />
       ) : (
         !isLocked && (

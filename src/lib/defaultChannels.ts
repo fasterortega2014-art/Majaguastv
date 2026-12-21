@@ -399,6 +399,20 @@ export const DEFAULT_CHANNELS: Channel[] = [
     minPlan: 'Basico',
     isActive: true,
   },
+  {
+    id: 'ch_305_dsports_directv',
+    number: 305,
+    name: 'DSports (DirecTV Sports)',
+    category: 'Deportes',
+    streamUrl: 'https://futbollibreaqui.org/en-vivo/directv-sports-online',
+    quality: 'HD',
+    artworkUrl: ARTWORK_ASSETS.sports,
+    currentProgram: 'Fútbol en Vivo, Ligas Europeas y Sudamericanas',
+    nextProgram: 'De Fútbol Se Habla Así',
+    programSchedule: '24 Horas',
+    minPlan: 'Basico',
+    isActive: true,
+  },
 
   // --- NOVELAS Y SERIES EN ESPAÑOL ---
   {

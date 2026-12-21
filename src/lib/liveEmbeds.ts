@@ -138,6 +138,83 @@ export function extractPlutoQuickStreamParams(
   }
 }
 
+const DIRECT_MEDIA_EXT_REGEX =
+  /\.(m3u8|mp4|webm|m4v|mov|ogg|ogv|ts|mpd|flv|aac|mp3|m3u)(\?|#|$)/i;
+
+const KNOWN_WEB_EMBED_HOST_REGEX =
+  /(futbollibre|pelotalibre|librefutbol|rojadirecta|tvf90|la14hd|streamtp|tvlibre|telelibre|verfutbol|futbolenvivo|rusticotv|pirlotv|tarjetaroja)/i;
+
+/**
+ * Returns true if the URL is a live-TV web player page (e.g. Pelota Libre / Fútbol Libre
+ * /en-vivo/... or /embed/... wrapper pages) that must be unwrapped via /api/football-resolve
+ * into a clean native HLS stream instead of loaded directly into <video src>.
+ */
+export function isWebChannelEmbedUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  if (isPlutoTvUrl(trimmed) || isSocialLiveUrl(trimmed)) return false;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname.toLowerCase();
+
+    if (DIRECT_MEDIA_EXT_REGEX.test(path) || DIRECT_MEDIA_EXT_REGEX.test(trimmed)) {
+      return false;
+    }
+
+    if (KNOWN_WEB_EMBED_HOST_REGEX.test(host)) {
+      return true;
+    }
+
+    if (
+      path.includes('/en-vivo') ||
+      path.includes('/embed/') ||
+      path.endsWith('.html') ||
+      path.endsWith('.php')
+    ) {
+      return true;
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Extracts a clean display name from a Pelota Libre / web channel link slug
+ * (e.g. /en-vivo/directv-sports-online -> "DirecTV Sports").
+ */
+export function suggestChannelNameFromWebUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    const rawSlug = segments[segments.length - 1] || '';
+    const cleaned = rawSlug
+      .replace(/\.(html|php)$/i, '')
+      .replace(/-(online|en-vivo|vivo|hd|gratis|live)$/i, '')
+      .replace(/[_-]+/g, ' ')
+      .trim();
+    if (!cleaned) return '';
+
+    const lower = cleaned.toLowerCase();
+    if (lower.includes('directv sports') || lower === 'dsports') return 'DSports (DirecTV Sports)';
+    if (lower === 'espn') return 'ESPN En Vivo';
+    if (lower === 'espn 2') return 'ESPN 2';
+    if (lower === 'espn 3') return 'ESPN 3';
+    if (lower === 'espn premium') return 'ESPN Premium';
+    if (lower === 'tnt sports') return 'TNT Sports';
+    if (lower === 'fox sports') return 'Fox Sports';
+    if (lower === 'tyc sports') return 'TyC Sports';
+
+    return cleaned.replace(/\b\w/g, (ch) => ch.toUpperCase());
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Resolves embeddable VOD URLs (YouTube, Internet Archive pages, Vimeo, Dailymotion,
  * Facebook Videos) into official iframe player URLs.

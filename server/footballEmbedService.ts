@@ -262,14 +262,19 @@ function extractNestedIframeSrc(html: string, baseUrl: string): string | null {
       continue;
     }
     const lower = rawSrc.toLowerCase();
-    // Skip common ad/tracker iframes
+    // Skip common ad/tracker/chat iframes
     if (
       lower.includes('doubleclick') ||
       lower.includes('googlesyndication') ||
       lower.includes('analytics') ||
       lower.includes('popads') ||
       lower.includes('monetag') ||
-      lower.includes('adsterra')
+      lower.includes('adsterra') ||
+      lower.includes('chatango') ||
+      lower.includes('disqus') ||
+      lower.includes('t.me/') ||
+      lower.includes('twitter.com') ||
+      lower.includes('facebook.com/plugins/comments')
     ) {
       continue;
     }
@@ -396,8 +401,8 @@ export async function handleFootballResolve(
   let cleanEmbedUrl: string | null = null;
 
   try {
-    // Follow up to 3 nested iframe levels (e.g., plus1.php -> 5.php -> direct .m3u8)
-    for (let depth = 0; depth < 3 && currentUrl; depth += 1) {
+    // Follow up to 4 nested iframe levels (e.g., futbollibreaqui.org -> canal.php -> 5.php -> direct .m3u8)
+    for (let depth = 0; depth < 4 && currentUrl; depth += 1) {
       const page = await fetchHtmlSafely(currentUrl, referer);
       if (!page) break;
 
