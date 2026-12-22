@@ -413,7 +413,7 @@ export const IndustryChannelAdminTab: React.FC<IndustryChannelAdminTabProps> = (
                     : 'Seleccionar video MP4 / WebM / MOV'}
                 </p>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Videos hasta 25 MB directo desde tu equipo. Para videos más pesados usa &ldquo;Pegar Enlace&rdquo; (Instagram, YouTube, Facebook o Google Drive).
+                  Ideal para clips livianos (hasta 5 MB, máx. 25 MB). Para videos largos usa &ldquo;Pegar Enlace&rdquo; (Instagram, YouTube o Google Drive): cargan al instante y no consumen cuota diaria de la base de datos.
                 </p>
               </div>
             </button>

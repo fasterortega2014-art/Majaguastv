@@ -13,6 +13,7 @@ import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+export const FIREBASE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 export const CLIENT_AUTH_DOMAIN = 'tv.majaguas.net16';
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'majaguas55@gmail.com';
 

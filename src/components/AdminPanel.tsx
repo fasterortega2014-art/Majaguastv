@@ -30,6 +30,7 @@ import {
   ExternalLink,
   Trophy,
   Factory,
+  Loader2,
 } from 'lucide-react';
 import {
   CHANNEL_CATEGORIES,
@@ -74,6 +75,8 @@ import {
 } from '../lib/tvService';
 import {
   auth,
+  FIREBASE_PROJECT_ID,
+  FIREBASE_DATABASE_ID,
   provisionSubscriberAuthAccount,
   usernameToAuthEmail,
 } from '../lib/firebase';
@@ -182,6 +185,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   }, [initialTab]);
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
   const [loadingSubs, setLoadingSubs] = useState(true);
+  const [busySubId, setBusySubId] = useState<string | null>(null);
+  const [subInlineError, setSubInlineError] = useState<{ text: string; isQuota?: boolean } | null>(null);
   const [subSearch, setSubSearch] = useState('');
   const [subStatusFilter, setSubStatusFilter] = useState<'all' | SubscriberStatus>('all');
   const [channelSearch, setChannelSearch] = useState('');
@@ -190,6 +195,51 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [banner, setBanner] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(
     null
   );
+
+  const firestoreUpgradeUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/firestore/databases/${FIREBASE_DATABASE_ID}/data?openUpgradeDialog=true`;
+
+  const formatAdminFirestoreError = (
+    err: unknown,
+    fallback: string
+  ): { text: string; isQuota: boolean; isPermission: boolean } => {
+    let raw = err instanceof Error ? err.message : String(err || '');
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (parsed && typeof parsed.error === 'string') {
+        raw = parsed.error;
+      }
+    } catch {
+      // Plain error string
+    }
+    const lower = raw.toLowerCase();
+    if (
+      lower.includes('quota exceeded') ||
+      lower.includes('resource-exhausted') ||
+      lower.includes('free daily')
+    ) {
+      return {
+        text: 'Se alcanzó el límite diario gratuito de escrituras en Firestore (se reinicia a medianoche hora Pacífico / 4:00 AM Venezuela). Tip: subir videos pesados directo desde tu equipo consume mucha cuota; usa mejor enlaces de Instagram, YouTube o Google Drive.',
+        isQuota: true,
+        isPermission: false,
+      };
+    }
+    if (
+      lower.includes('permission-denied') ||
+      lower.includes('insufficient permissions') ||
+      lower.includes('missing or insufficient')
+    ) {
+      return {
+        text: 'Permiso rechazado por la sesión actual. Cierra sesión y vuelve a entrar con tu cuenta de Google administradora (majaguas55@gmail.com) para refrescar el permiso.',
+        isQuota: false,
+        isPermission: true,
+      };
+    }
+    return {
+      text: raw || fallback,
+      isQuota: false,
+      isPermission: false,
+    };
+  };
 
   // Global Seasonal Christmas Mode (synced live via Firestore /appSettings/seasonal)
   const seasonal = useSeasonalSettings();
@@ -561,12 +611,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleApproveSubscriber = async (sub: Subscriber) => {
     const freshExpiry = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+    setBusySubId(sub.id);
+    setSubInlineError(null);
+    const payload = {
+      status: 'active' as SubscriberStatus,
+      plan: sub.plan || ('Basico' as PlanTier),
+      expiresAt: freshExpiry,
+    };
     try {
-      await updateSubscriberRecord(sub.id, {
-        status: 'active',
-        plan: sub.plan || 'Basico',
-        expiresAt: freshExpiry,
-      });
+      try {
+        await updateSubscriberRecord(sub.id, payload);
+      } catch (firstErr) {
+        const check = formatAdminFirestoreError(firstErr, '');
+        if (check.isPermission && auth.currentUser) {
+          // Refresh Google ID token once and retry automatically
+          await auth.currentUser.getIdToken(true);
+          await updateSubscriberRecord(sub.id, payload);
+        } else {
+          throw firstErr;
+        }
+      }
       setSubscribers((prev) =>
         prev.map((item) =>
           item.id === sub.id ? { ...item, status: 'active', expiresAt: freshExpiry } : item
@@ -577,10 +641,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         text: `Acceso aprobado para ${sub.fullName}. Su Smart TV se desbloqueará automáticamente.`,
       });
     } catch (err) {
-      setBanner({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'No se pudo aprobar la solicitud.',
-      });
+      const formatted = formatAdminFirestoreError(err, 'No se pudo aprobar la solicitud.');
+      setSubInlineError({ text: formatted.text, isQuota: formatted.isQuota });
+      setBanner({ type: 'error', text: formatted.text });
+    } finally {
+      setBusySubId(null);
     }
   };
 
@@ -590,6 +655,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       return;
     }
     const nextStatus: SubscriberStatus = sub.status === 'active' ? 'suspended' : 'active';
+    setBusySubId(sub.id);
+    setSubInlineError(null);
     try {
       await updateSubscriberRecord(sub.id, { status: nextStatus });
       setSubscribers((prev) =>
@@ -603,23 +670,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             : `Servicio suspendido para ${sub.fullName}.`,
       });
     } catch (err) {
-      setBanner({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'No se pudo actualizar el estado.',
-      });
+      const formatted = formatAdminFirestoreError(err, 'No se pudo actualizar el estado.');
+      setSubInlineError({ text: formatted.text, isQuota: formatted.isQuota });
+      setBanner({ type: 'error', text: formatted.text });
+    } finally {
+      setBusySubId(null);
     }
   };
 
   const handleDeleteSubscriber = async (sub: Subscriber) => {
+    setBusySubId(sub.id);
+    setSubInlineError(null);
     try {
       await removeSubscriberRecord(sub.id);
       setSubscribers((prev) => prev.filter((item) => item.id !== sub.id));
       setBanner({ type: 'success', text: `Cliente ${sub.fullName} eliminado.` });
     } catch (err) {
-      setBanner({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'No se pudo eliminar el cliente.',
-      });
+      const formatted = formatAdminFirestoreError(err, 'No se pudo eliminar el cliente.');
+      setSubInlineError({ text: formatted.text, isQuota: formatted.isQuota });
+      setBanner({ type: 'error', text: formatted.text });
+    } finally {
+      setBusySubId(null);
     }
   };
 
@@ -1540,6 +1611,39 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* TAB 1: SUBSCRIBERS */}
       {activeTab === 'subscribers' && (
         <section className="space-y-4">
+          {subInlineError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-red-500/15 border border-red-400/40 p-4 text-sm text-red-100 flex items-start justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertCircle className="w-4 h-4 text-red-300 shrink-0 mt-0.5" />
+                <div className="space-y-2">
+                  <p className="leading-relaxed">{subInlineError.text}</p>
+                  {subInlineError.isQuota && (
+                    <a
+                      href={firestoreUpgradeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="tv-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-xs font-semibold text-amber-100"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Ver cuota en Firebase Console
+                    </a>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubInlineError(null)}
+                aria-label="Cerrar error"
+                className="text-red-200/80 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {pendingSubscribersCount > 0 && (
             <div className="rounded-xl bg-amber-500/12 border border-amber-300/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -1681,21 +1785,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           {sub.status === 'pending' ? (
                             <button
                               type="button"
+                              disabled={busySubId === sub.id}
                               onClick={() => void handleApproveSubscriber(sub)}
                               title="Aprobar acceso del cliente"
-                              className="tv-focus h-8 px-3 rounded-lg bg-[#6BBF1A] hover:bg-[#85E62E] text-[#061104] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                              className="tv-focus h-8 px-3 rounded-lg bg-[#6BBF1A] hover:bg-[#85E62E] disabled:opacity-60 text-[#061104] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                             >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Aprobar
+                              {busySubId === sub.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              )}
+                              {busySubId === sub.id ? 'Aprobando...' : 'Aprobar'}
                             </button>
                           ) : (
                             <button
                               type="button"
+                              disabled={busySubId === sub.id}
                               onClick={() => void handleToggleSubStatus(sub)}
                               title={sub.status === 'active' ? 'Suspender cliente' : 'Reactivar cliente'}
-                              className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                              className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50 cursor-pointer"
                             >
-                              {sub.status === 'active' ? (
+                              {busySubId === sub.id ? (
+                                <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                              ) : sub.status === 'active' ? (
                                 <PauseCircle className="w-4 h-4 text-amber-400" />
                               ) : (
                                 <PlayCircle className="w-4 h-4 text-emerald-400" />
@@ -1704,17 +1816,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           )}
                           <button
                             type="button"
+                            disabled={busySubId === sub.id}
                             onClick={() => openEditSubscriber(sub)}
                             title="Editar cliente"
-                            className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                            className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50 cursor-pointer"
                           >
                             <Edit3 className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
+                            disabled={busySubId === sub.id}
                             onClick={() => void handleDeleteSubscriber(sub)}
                             title="Eliminar cliente"
-                            className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-red-500/15 hover:text-red-400 cursor-pointer"
+                            className="tv-focus p-2 rounded-lg text-slate-300 hover:bg-red-500/15 hover:text-red-400 disabled:opacity-50 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>

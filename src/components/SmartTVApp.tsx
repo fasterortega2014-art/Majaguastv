@@ -506,6 +506,23 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
     [playableChannels, activeChannel?.id, selectChannel]
   );
 
+  // Adjacent channels for zero-byte DNS/TCP/TLS preconnect warming during live zapping
+  const adjacentChannels = useMemo(() => {
+    if (playableChannels.length <= 1) return [];
+    const idx = playableChannels.findIndex((c) => c.id === activeChannel?.id);
+    if (idx < 0) return playableChannels.slice(0, 3);
+    const result: Channel[] = [];
+    const seen = new Set<string>(activeChannel?.id ? [activeChannel.id] : []);
+    for (const offset of [-1, 1, 2]) {
+      const candidate = playableChannels[(idx + offset + playableChannels.length) % playableChannels.length];
+      if (candidate && !seen.has(candidate.id)) {
+        seen.add(candidate.id);
+        result.push(candidate);
+      }
+    }
+    return result;
+  }, [playableChannels, activeChannel?.id]);
+
   // Smart TV Remote Control Engine (Capture phase so Live TV CH+/CH-, Up/Down zapping, Left/OK drawer & 4s HUD work seamlessly)
   useEffect(() => {
     const onCaptureKeyDown = (e: KeyboardEvent) => {
@@ -1061,7 +1078,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         <div
           key={zapBannerChannel.id}
           aria-live="polite"
-          className="fixed bottom-6 inset-x-4 sm:inset-x-8 z-50 max-w-4xl mx-auto pointer-events-none osd-enter-anim"
+          className="hidden lg:block fixed bottom-6 inset-x-4 sm:inset-x-8 z-50 max-w-4xl mx-auto pointer-events-none osd-enter-anim"
         >
           <div className="rounded-2xl bg-[#06110D]/90 backdrop-blur-2xl border border-amber-200/22 shadow-[0_22px_65px_rgba(0,0,0,0.88)] overflow-hidden">
             {/* Subtle top emerald-to-gold broadcast accent line */}
@@ -1156,6 +1173,7 @@ export const SmartTVApp: React.FC<SmartTVAppProps> = ({
         <div className="relative w-full h-screen h-[100dvh] overflow-hidden bg-black flex items-center justify-center">
           <VideoPlayer
             channel={activeChannel}
+            adjacentChannels={adjacentChannels}
             viewerPlan={session.plan}
             isFavorite={activeChannel ? favoriteIds.includes(activeChannel.id) : false}
             onToggleFavorite={onToggleFavorite}

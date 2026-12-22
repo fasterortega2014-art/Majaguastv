@@ -29,6 +29,7 @@ import { SocialLiveStage } from './SocialLiveStage';
 import {
   MAX_AUTO_RECONNECT_ATTEMPTS,
   QUALITY_PROFILES,
+  applyFastStartToHls,
   applyQualityCapToHls,
   buildOptimizedHlsConfig,
   cycleQualityMode,
@@ -36,8 +37,12 @@ import {
   useQualityMode,
 } from '../lib/bandwidthManager';
 
+/** Remembers channels that failed direct CORS/network so repeat zaps go straight to the relay. */
+const proxyRequiredChannelIds = new Set<string>();
+
 interface VideoPlayerProps {
   channel: Channel | null;
+  adjacentChannels?: Channel[];
   viewerPlan: PlanTier;
   isFavorite: boolean;
   onToggleFavorite: (channel: Channel) => void;
@@ -52,6 +57,7 @@ interface VideoPlayerProps {
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   channel,
+  adjacentChannels,
   viewerPlan,
   isFavorite,
   onToggleFavorite,
@@ -111,6 +117,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     let currentIdToken = '';
     let activeCanPlayHandler: (() => void) | null = null;
     let activeErrorHandler: (() => void) | null = null;
+    let activeAbrUnlockHandler: (() => void) | null = null;
 
     setStreamState('loading');
     setReconnecting(false);
@@ -176,9 +183,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         video.removeEventListener('error', activeErrorHandler);
         activeErrorHandler = null;
       }
+      if (activeAbrUnlockHandler) {
+        video.removeEventListener('loadeddata', activeAbrUnlockHandler);
+        activeAbrUnlockHandler = null;
+      }
       video.removeEventListener('waiting', onVideoWaiting);
       video.removeEventListener('stalled', onVideoWaiting);
       video.removeEventListener('playing', onVideoPlayingClear);
+      video.removeEventListener('loadeddata', onVideoFrameReady);
+      video.removeEventListener('canplay', onVideoFrameReady);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -202,14 +215,25 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }, 9_000);
     };
 
+    // Reveal the decoded frame immediately instead of waiting for play() promise resolution
+    const onVideoFrameReady = () => {
+      if (cancelled) return;
+      if (video.readyState >= 2) {
+        setStreamState('playing');
+      }
+    };
+
     const onVideoPlayingClear = () => {
       if (cancelled) return;
+      setStreamState('playing');
       resetRecoveryState();
     };
 
     video.addEventListener('waiting', onVideoWaiting);
     video.addEventListener('stalled', onVideoWaiting);
     video.addEventListener('playing', onVideoPlayingClear);
+    video.addEventListener('loadeddata', onVideoFrameReady);
+    video.addEventListener('canplay', onVideoFrameReady);
 
     const url = channel.streamUrl.trim();
     const isHttpMixedContent =
@@ -254,6 +278,30 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     const buildProxiedHlsUrl = (targetUrl: string) =>
       `/api/hls-proxy?cid=${encodeURIComponent(channel.id)}&url=${encodeURIComponent(targetUrl)}`;
+
+    const bindFastStartAndAbrUnlock = (hls: Hls) => {
+      let unlocked = false;
+      const unlockAbr = () => {
+        if (unlocked || cancelled || hlsRef.current !== hls) return;
+        unlocked = true;
+        hls.nextLoadLevel = -1;
+        applyQualityCapToHls(hls, qualityModeRef.current);
+      };
+
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (cancelled || hlsRef.current !== hls) return;
+        applyFastStartToHls(hls, qualityModeRef.current);
+        tryAutoplay();
+      });
+
+      // Unlock ABR immediately after the very first segment finishes buffering so it ramps to HD
+      if (activeAbrUnlockHandler) {
+        video.removeEventListener('loadeddata', activeAbrUnlockHandler);
+      }
+      activeAbrUnlockHandler = unlockAbr;
+      hls.once(Hls.Events.FRAG_BUFFERED, unlockAbr);
+      video.addEventListener('loadeddata', unlockAbr, { once: true });
+    };
 
     const ensureFreshBearerToken = async (): Promise<boolean> => {
       try {
@@ -327,12 +375,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       hlsRef.current = hls;
       hls.loadSource(sourceUrl);
       hls.attachMedia(video);
-
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (cancelled) return;
-        applyQualityCapToHls(hls, qualityModeRef.current);
-        tryAutoplay();
-      });
+      bindFastStartAndAbrUnlock(hls);
 
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (cancelled || !data.fatal) return;
@@ -391,12 +434,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const sourceUrl = useProxy ? buildProxiedHlsUrl(url) : url;
       hls.loadSource(sourceUrl);
       hls.attachMedia(video);
-
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (cancelled) return;
-        applyQualityCapToHls(hls, qualityModeRef.current);
-        tryAutoplay();
-      });
+      bindFastStartAndAbrUnlock(hls);
 
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (cancelled || !data.fatal) return;
@@ -404,6 +442,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
           // Automatic fallback to secure server-side HLS relay when direct HTTPS stream fails CORS/network
           if (!useProxy && allowProxyFallback && auth.currentUser) {
+            proxyRequiredChannelIds.add(channel.id);
             void startHlsPlayback(true, false);
             return;
           }
@@ -467,12 +506,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         hlsRef.current = hls;
         hls.loadSource(directHlsUrl);
         hls.attachMedia(video);
-
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          if (cancelled) return;
-          applyQualityCapToHls(hls, qualityModeRef.current);
-          tryAutoplay();
-        });
+        bindFastStartAndAbrUnlock(hls);
 
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (cancelled || !data.fatal) return;
@@ -523,7 +557,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     } else if (isWebEmbedChannel) {
       void startWebEmbedPlayback();
     } else if (isHlsUrl && Hls.isSupported()) {
-      void startHlsPlayback(isHttpMixedContent, !isHttpMixedContent);
+      const preferProxy = isHttpMixedContent || proxyRequiredChannelIds.has(channel.id);
+      void startHlsPlayback(preferProxy, !preferProxy);
     } else {
       video.src = url;
       activeCanPlayHandler = () => tryAutoplay();
@@ -551,6 +586,57 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   useEffect(() => {
     applyQualityCapToHls(hlsRef.current, qualityMode);
   }, [qualityMode]);
+
+  // Warm the Firebase ID token in memory so proxied/Pluto/sports zaps don't stall waiting on auth
+  useEffect(() => {
+    if (!auth.currentUser) return;
+    void auth.currentUser.getIdToken().catch(() => {});
+  }, [channel?.id]);
+
+  // Zero-byte DNS/TCP/TLS preconnect to adjacent channel origins after zapping settles
+  useEffect(() => {
+    if (!adjacentChannels || adjacentChannels.length === 0 || typeof document === 'undefined') return;
+
+    const injected: HTMLLinkElement[] = [];
+    const timer = window.setTimeout(() => {
+      const seen = new Set<string>();
+      const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+
+      for (const nextCh of adjacentChannels) {
+        if (seen.size >= 4) break;
+        const raw = nextCh.streamUrl?.trim();
+        if (!raw || isSocialLiveUrl(raw) || isPlutoTvUrl(raw) || isWebChannelEmbedUrl(raw)) continue;
+        try {
+          const parsed = new URL(raw);
+          if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') continue;
+          if (parsed.origin === currentOrigin || seen.has(parsed.origin)) continue;
+          seen.add(parsed.origin);
+
+          const dnsLink = document.createElement('link');
+          dnsLink.rel = 'dns-prefetch';
+          dnsLink.href = parsed.origin;
+          document.head.appendChild(dnsLink);
+          injected.push(dnsLink);
+
+          const preconnectLink = document.createElement('link');
+          preconnectLink.rel = 'preconnect';
+          preconnectLink.href = parsed.origin;
+          preconnectLink.crossOrigin = 'anonymous';
+          document.head.appendChild(preconnectLink);
+          injected.push(preconnectLink);
+        } catch {
+          // Skip malformed URLs
+        }
+      }
+    }, 400);
+
+    return () => {
+      window.clearTimeout(timer);
+      for (const node of injected) {
+        node.remove();
+      }
+    };
+  }, [channel?.id, adjacentChannels]);
 
   // Stop downloading video segments when app/screen is hidden to avoid silent megabyte drain
   useEffect(() => {
@@ -774,6 +860,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   unmuteManually();
                 }
               }}
+              onLoadedData={() => setStreamState('playing')}
+              onCanPlay={() => setStreamState('playing')}
               onPlaying={() => {
                 setIsPlaying(true);
                 setStreamState('playing');

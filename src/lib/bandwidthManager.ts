@@ -26,9 +26,9 @@ export const QUALITY_PROFILES: Record<StreamQualityMode, QualityProfile> = {
     description: 'Consumo mínimo de megas con imagen clara. Ideal para datos móviles o Wi-Fi básico.',
     maxHeight: 480,
     maxBitrateBps: 1_200_000,
-    liveBufferSec: 14,
-    vodBufferSec: 22,
-    defaultEstimateBps: 650_000,
+    liveBufferSec: 12,
+    vodBufferSec: 20,
+    defaultEstimateBps: 420_000,
   },
   smart: {
     id: 'smart',
@@ -38,9 +38,9 @@ export const QUALITY_PROFILES: Record<StreamQualityMode, QualityProfile> = {
     description: 'Calidad HD nítida ahorrando hasta 50% de megas en TV y teléfonos. Recomendado.',
     maxHeight: 720,
     maxBitrateBps: 2_500_000,
-    liveBufferSec: 18,
-    vodBufferSec: 30,
-    defaultEstimateBps: 1_400_000,
+    liveBufferSec: 16,
+    vodBufferSec: 28,
+    defaultEstimateBps: 650_000,
   },
   full: {
     id: 'full',
@@ -50,9 +50,9 @@ export const QUALITY_PROFILES: Record<StreamQualityMode, QualityProfile> = {
     description: 'Resolución completa 1080p / 4K sin tope de bitrate. Ideal para fibra óptica.',
     maxHeight: 2160,
     maxBitrateBps: Number.POSITIVE_INFINITY,
-    liveBufferSec: 24,
-    vodBufferSec: 36,
-    defaultEstimateBps: 3_500_000,
+    liveBufferSec: 20,
+    vodBufferSec: 34,
+    defaultEstimateBps: 1_200_000,
   },
 };
 
@@ -150,36 +150,77 @@ export function buildOptimizedHlsConfig(
     lowLatencyMode: false,
     capLevelToPlayerSize: true,
     capLevelOnFPSDrop: true,
-    startFragPrefetch: false,
+    // Prefetch first fragment immediately in parallel with MediaSource setup on live zapping
+    startFragPrefetch: isLive,
+    // Always start with the fast-start ABR level then ramp smoothly to HD
+    startLevel: -1,
     maxBufferLength: isLive ? profile.liveBufferSec : profile.vodBufferSec,
-    maxMaxBufferLength: isLive ? 36 : 48,
-    backBufferLength: isLive ? 10 : 18,
-    maxBufferHole: 0.6,
+    maxMaxBufferLength: isLive ? 30 : 48,
+    backBufferLength: isLive ? 8 : 18,
+    maxBufferHole: 0.7,
     nudgeOffset: 0.2,
     nudgeMaxRetry: 5,
     abrEwmaDefaultEstimate: profile.defaultEstimateBps,
-    abrBandWidthFactor: 0.85,
-    abrBandWidthUpFactor: 0.6,
-    // Resilient network retries absorb transient IPTV/CDN hiccups before surfacing errors
-    manifestLoadingTimeOut: 12_000,
-    manifestLoadingMaxRetry: 4,
-    manifestLoadingRetryDelay: 1_000,
-    manifestLoadingMaxRetryTimeout: 12_000,
-    levelLoadingTimeOut: 12_000,
-    levelLoadingMaxRetry: 4,
-    levelLoadingRetryDelay: 1_000,
-    levelLoadingMaxRetryTimeout: 12_000,
-    fragLoadingTimeOut: 15_000,
-    fragLoadingMaxRetry: 6,
-    fragLoadingRetryDelay: 900,
-    fragLoadingMaxRetryTimeout: 12_000,
+    abrEwmaFastLive: 2.0,
+    abrEwmaSlowLive: 7.0,
+    abrBandWidthFactor: 0.88,
+    abrBandWidthUpFactor: 0.72,
+    // Resilient yet snappy timeouts so dead streams fail over fast instead of hanging
+    manifestLoadingTimeOut: 9_000,
+    manifestLoadingMaxRetry: 3,
+    manifestLoadingRetryDelay: 600,
+    manifestLoadingMaxRetryTimeout: 8_000,
+    levelLoadingTimeOut: 9_000,
+    levelLoadingMaxRetry: 3,
+    levelLoadingRetryDelay: 600,
+    levelLoadingMaxRetryTimeout: 8_000,
+    fragLoadingTimeOut: 12_000,
+    fragLoadingMaxRetry: 5,
+    fragLoadingRetryDelay: 600,
+    fragLoadingMaxRetryTimeout: 10_000,
     ...(isLive
       ? {
-          liveSyncDurationCount: 4,
-          liveMaxLatencyDurationCount: 10,
+          liveSyncDurationCount: 2,
+          liveMaxLatencyDurationCount: 7,
         }
       : {}),
   };
+}
+
+/**
+ * Picks a lightweight fast-start level (>= 360p when available) for the very first live segment
+ * so the image appears quickly on screen, then lets ABR ramp seamlessly to HD/Full HD.
+ */
+export function applyFastStartToHls(hls: Hls | null, mode: StreamQualityMode): void {
+  if (!hls || !hls.levels || hls.levels.length <= 1) return;
+  applyQualityCapToHls(hls, mode);
+
+  let fastIdx = -1;
+  let fastBitrate = Number.POSITIVE_INFINITY;
+  let lowestIdx = 0;
+  let lowestBitrate = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < hls.levels.length; i += 1) {
+    const lvl = hls.levels[i];
+    const br = lvl.bitrate || 0;
+    const h = lvl.height || 0;
+    if (br > 0 && br < lowestBitrate) {
+      lowestBitrate = br;
+      lowestIdx = i;
+    }
+    // Prefer the lightest crisp resolution (>= 360p, <= 540p) for instant first frame
+    if (h >= 360 && h <= 540 && br > 0 && br < fastBitrate) {
+      fastBitrate = br;
+      fastIdx = i;
+    }
+  }
+
+  const chosenStart = fastIdx >= 0 ? fastIdx : lowestIdx;
+  const maxAllowed = hls.autoLevelCapping >= 0 ? hls.autoLevelCapping : hls.levels.length - 1;
+  const safeStart = Math.min(chosenStart, maxAllowed);
+
+  hls.startLevel = safeStart;
+  hls.nextLoadLevel = safeStart;
 }
 
 /**

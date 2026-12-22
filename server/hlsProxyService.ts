@@ -30,6 +30,9 @@ interface VerifiedChannelSession {
 }
 
 const verifiedSessions = new Map<string, VerifiedChannelSession>();
+const dnsPublicCache = new Map<string, { isPublic: boolean; expiresAt: number }>();
+const DNS_CACHE_TTL_MS = 60_000;
+const MAX_DNS_CACHE_ENTRIES = 1000;
 
 function pruneCacheIfNeeded(): void {
   const now = Date.now();
@@ -151,16 +154,23 @@ async function parseAndValidatePublicStreamUrl(rawUrl: string): Promise<URL | nu
     return isPrivateOrReservedIp(bareHost) ? null : parsed;
   }
 
-  // Resolve hostname and confirm every DNS record points to a public IP (prevents DNS rebinding SSRF)
+  // Resolve hostname with short-lived cache so live segments don't stall on repeated DNS lookups
+  const now = Date.now();
+  const cachedDns = dnsPublicCache.get(bareHost);
+  if (cachedDns && cachedDns.expiresAt > now) {
+    return cachedDns.isPublic ? parsed : null;
+  }
+
   try {
     const records = await dns.lookup(bareHost, { all: true });
     if (!records || records.length === 0) return null;
-    for (const rec of records) {
-      if (isPrivateOrReservedIp(rec.address)) {
-        return null;
-      }
+    const allPublic = records.every((rec) => !isPrivateOrReservedIp(rec.address));
+    if (dnsPublicCache.size >= MAX_DNS_CACHE_ENTRIES) {
+      const oldest = dnsPublicCache.keys().next().value;
+      if (oldest) dnsPublicCache.delete(oldest);
     }
-    return parsed;
+    dnsPublicCache.set(bareHost, { isPublic: allPublic, expiresAt: now + DNS_CACHE_TTL_MS });
+    return allPublic ? parsed : null;
   } catch {
     return null;
   }
@@ -413,20 +423,27 @@ export async function handleHlsStreamProxy(
         return;
       }
 
-      // Allow any child playlist/segment origins explicitly declared inside this verified manifest
+      // Deduplicate child playlist/segment origins before validating (huge speedup on DVR playlists with 1000+ segments)
+      const uniqueCandidateOrigins = new Map<string, string>();
       for (const rawLine of text.split(/\r?\n/)) {
         const cleanLine = rawLine.trim();
         if (!cleanLine || cleanLine.startsWith('#')) continue;
         try {
           const child = new URL(cleanLine, finalUrl);
           if (child.protocol === 'http:' || child.protocol === 'https:') {
-            const validChild = await parseAndValidatePublicStreamUrl(child.toString());
-            if (validChild) {
-              session.allowedOrigins.add(normalizeOriginKey(validChild));
+            const originKey = normalizeOriginKey(child);
+            if (!session.allowedOrigins.has(originKey) && !uniqueCandidateOrigins.has(originKey)) {
+              uniqueCandidateOrigins.set(originKey, child.toString());
             }
           }
         } catch {
           // ignore malformed line
+        }
+      }
+      for (const [originKey, sampleUrl] of uniqueCandidateOrigins.entries()) {
+        const validChild = await parseAndValidatePublicStreamUrl(sampleUrl);
+        if (validChild) {
+          session.allowedOrigins.add(originKey);
         }
       }
 
@@ -439,12 +456,6 @@ export async function handleHlsStreamProxy(
 
     const contentLength = Number(response.headers.get('content-length') || 0);
     if (contentLength > MAX_SEGMENT_BYTES) {
-      sendJson(res, 502, { ok: false, error: 'El segmento de video supera el tamaño permitido.' });
-      return;
-    }
-
-    const arrayBuf = await response.arrayBuffer();
-    if (arrayBuf.byteLength > MAX_SEGMENT_BYTES) {
       sendJson(res, 502, { ok: false, error: 'El segmento de video supera el tamaño permitido.' });
       return;
     }
@@ -462,6 +473,41 @@ export async function handleHlsStreamProxy(
 
     res.statusCode = 200;
     res.setHeader('Content-Type', safeContentType);
+    if (contentLength > 0) {
+      res.setHeader('Content-Length', String(contentLength));
+    }
+
+    // Stream segment bytes immediately for lower time-to-first-frame instead of buffering the entire chunk
+    if (response.body) {
+      const reader = response.body.getReader();
+      let sentBytes = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            sentBytes += value.byteLength;
+            if (sentBytes > MAX_SEGMENT_BYTES) {
+              await reader.cancel();
+              res.end();
+              return;
+            }
+            res.write(Buffer.from(value));
+          }
+        }
+        res.end();
+      } catch {
+        await reader.cancel().catch(() => {});
+        if (!res.writableEnded) res.end();
+      }
+      return;
+    }
+
+    const arrayBuf = await response.arrayBuffer();
+    if (arrayBuf.byteLength > MAX_SEGMENT_BYTES) {
+      res.end();
+      return;
+    }
     res.end(Buffer.from(arrayBuf));
   } catch {
     res.statusCode = 502;
